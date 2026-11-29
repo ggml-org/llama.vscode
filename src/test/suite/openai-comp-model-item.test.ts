@@ -40,6 +40,14 @@ suite("OpenAI-compatible model picker", () => {
     test("registers onomeo without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo], "https://onomeo.com");
     });
+      
+    test("registers Lazu without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lazu], "https://api.lazu.ai");
+    });
+      
+    test("registers AIGROW without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
+    });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
         const item = formatOpenAiCompModelItem({

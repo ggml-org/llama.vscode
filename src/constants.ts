@@ -426,6 +426,8 @@ export enum OpenAiProvidersKeys {
   StandardCompute = 'Standard Compute...',
   Requesty = 'Requesty...',
   Onomeo = 'onomeo...',
+  Lazu = 'Lazu...',
+  Aigrow = 'AIGROW...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -445,6 +447,8 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.StandardCompute]: "https://api.stdcmpt.com",
   [OpenAiProvidersKeys.Requesty]: "https://router.requesty.ai",
   [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
+  [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
+  [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
