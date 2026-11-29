@@ -37,6 +37,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Requesty], "https://router.requesty.ai");
     });
 
+    test("registers Lazu without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lazu], "https://api.lazu.ai");
+    });
+      
     test("registers AIGROW without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
     });

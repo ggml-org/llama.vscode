@@ -425,6 +425,7 @@ export enum OpenAiProvidersKeys {
   UberLLM = 'UberLLM...',
   StandardCompute = 'Standard Compute...',
   Requesty = 'Requesty...',
+  Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
   Custom = 'Custom...'
 }
@@ -444,6 +445,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.UberLLM]: "https://api.uberllm.dev",
   [OpenAiProvidersKeys.StandardCompute]: "https://api.stdcmpt.com",
   [OpenAiProvidersKeys.Requesty]: "https://router.requesty.ai",
+  [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
   [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
