@@ -422,10 +422,14 @@ export enum OpenAiProvidersKeys {
   Runcrate = 'Runcrate...',
   LlmBuzz = 'llm.buzz...',
   Cheapaimodel = 'cheapaimodel...',
-  UberLLM = 'UberLLM...',
+  UberLLM = 'MartLLM...',
   StandardCompute = 'Standard Compute...',
   Requesty = 'Requesty...',
   LLMTR = 'LLMTR...',
+  TeamoRouter = 'TeamoRouter...',
+  Onomeo = 'onomeo...',
+  Lazu = 'Lazu...',
+  Aigrow = 'AIGROW...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -441,10 +445,14 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Runcrate]: "https://api.runcrate.ai",
   [OpenAiProvidersKeys.LlmBuzz]: "https://api.llm.buzz/api",
   [OpenAiProvidersKeys.Cheapaimodel]: "https://api.cheapaimodel.ai",
-  [OpenAiProvidersKeys.UberLLM]: "https://api.uberllm.dev",
+  [OpenAiProvidersKeys.UberLLM]: "https://api.martllm.com",
   [OpenAiProvidersKeys.StandardCompute]: "https://api.stdcmpt.com",
   [OpenAiProvidersKeys.Requesty]: "https://router.requesty.ai",
   [OpenAiProvidersKeys.LLMTR]: "https://llmtr.com",
+  [OpenAiProvidersKeys.TeamoRouter]: "https://api.teamorouter.com",
+  [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
+  [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
+  [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 

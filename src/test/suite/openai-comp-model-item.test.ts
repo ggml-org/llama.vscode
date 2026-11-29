@@ -25,8 +25,8 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Cheapaimodel], "https://api.cheapaimodel.ai");
     });
 
-    test("registers UberLLM without a duplicate API version segment", () => {
-        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.UberLLM], "https://api.uberllm.dev");
+    test("registers MartLLM without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.UberLLM], "https://api.martllm.com");
     });  
       
     test("registers Standard Compute without a duplicate API version segment", () => {
@@ -39,6 +39,29 @@ suite("OpenAI-compatible model picker", () => {
 
     test("registers LLMTR without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
+    });
+      
+    test("registers TeamoRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.TeamoRouter], "https://api.teamorouter.com");
+    });
+
+    test("falls back to the model ID for a TeamoRouter catalog row without name or pricing", () => {
+        const item = formatOpenAiCompModelItem({ id: "deepseek-v4-flash" });
+        assert.strictEqual(item.label, "deepseek-v4-flash");
+        assert.strictEqual(item.description, "Context and pricing not provided");
+        assert.strictEqual(item.detail, "deepseek-v4-flash");
+    });
+      
+    test("registers onomeo without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo], "https://onomeo.com");
+    });
+      
+    test("registers Lazu without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lazu], "https://api.lazu.ai");
+    });
+      
+    test("registers AIGROW without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
     });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
