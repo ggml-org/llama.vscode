@@ -2,13 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import { vscode } from '../types/vscode';
 import {
   AgentCommandEditDetails,
+  AgentCommandToolChip,
   PeriodParts,
   emptyAgentCommandEditDetails,
   emptyPeriodParts,
   isoToLocalInputValue,
   localInputValueToIso,
   parsePartValue,
-  partsToSeconds
+  partsToSeconds,
+  toolsLabel
 } from '../utils/agentCommandEditor';
 
 // The Days/Hours/Minutes/Seconds input fields used to edit the period.
@@ -29,13 +31,22 @@ interface AgentCommandEditorProps {
   setAgentCommandEditDetails: React.Dispatch<React.SetStateAction<AgentCommandEditDetails>>;
   periodParts: PeriodParts;
   setPeriodParts: React.Dispatch<React.SetStateAction<PeriodParts>>;
+  /**
+   * Tool chips (name + description) of the command's own tool list.
+   * `undefined` = the command inherits the tools enabled in the settings.
+   * Owned by App.tsx for the same reason as the form itself.
+   */
+  agentCommandTools: AgentCommandToolChip[] | undefined;
+  setAgentCommandTools: React.Dispatch<React.SetStateAction<AgentCommandToolChip[] | undefined>>;
 }
 
 const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
   agentCommandEditDetails,
   setAgentCommandEditDetails,
   periodParts,
-  setPeriodParts
+  setPeriodParts,
+  agentCommandTools,
+  setAgentCommandTools
 }) => {
   // Refs
   const elemNameRef = useRef<HTMLTextAreaElement>(null);
@@ -89,7 +100,11 @@ const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
       executePeriodically: agentCommandEditDetails.executePeriodically,
       startTime: agentCommandEditDetails.startTime,
       period: agentCommandEditDetails.period,
-      totalExecutionTimes: agentCommandEditDetails.totalExecutionTimes
+      totalExecutionTimes: agentCommandEditDetails.totalExecutionTimes,
+      // Per-command execution profile. `undefined` = use the selected value.
+      toolsModel: agentCommandEditDetails.toolsModel ?? undefined,
+      agent: agentCommandEditDetails.agent,
+      tools: agentCommandEditDetails.tools
     });
   };
 
@@ -104,6 +119,7 @@ const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
     // lose the empty form on the next view switch otherwise.
     setAgentCommandEditDetails({ ...emptyAgentCommandEditDetails });
     setPeriodParts({ ...emptyPeriodParts });
+    setAgentCommandTools(undefined);
     vscode.postMessage({
       command: 'addEditAgentCommand',
       name: "",
@@ -115,7 +131,10 @@ const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
       startTime: "",
       period: "",
       totalExecutionTimes: "",
-      executedTimes: "0"
+      executedTimes: "0",
+      toolsModel: undefined,
+      agent: "",
+      tools: undefined
     });
   };
 
@@ -131,6 +150,75 @@ const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
       command: 'deleteEditAgentCommand',
       commandName: agentCommandEditDetails.name
     });
+  };
+
+  // ---- Per-command execution profile (model / agent / tools) ---------------
+  // These messages only edit the editor state in the extension; no model is
+  // started and no global selection is changed.
+
+  const handleSelectToolsModel = () => {
+    vscode.postMessage({ command: 'selectAgentCommandToolsModel' });
+  };
+
+  const handleDeselectToolsModel = () => {
+    vscode.postMessage({ command: 'deselectAgentCommandToolsModel' });
+  };
+
+  const handleMoreToolsModel = () => {
+    vscode.postMessage({ command: 'moreAgentCommandToolsModel' });
+  };
+
+  const handleShowToolsModel = () => {
+    vscode.postMessage({
+      command: 'showAgentCommandToolsModel',
+      model: agentCommandEditDetails.toolsModel
+    });
+  };
+
+  const handleSelectAgent = () => {
+    vscode.postMessage({ command: 'selectAgentCommandAgent' });
+  };
+
+  const handleDeselectAgent = () => {
+    vscode.postMessage({ command: 'deselectAgentCommandAgent' });
+  };
+
+  const handleShowAgentDetails = () => {
+    vscode.postMessage({
+      command: 'showAgentCommandAgentDetails',
+      name: agentCommandEditDetails.agent
+    });
+  };
+
+  const handleConfigureTools = () => {
+    vscode.postMessage({
+      command: 'configureAgentCommandTools',
+      tools: agentCommandEditDetails.tools ?? []
+    });
+  };
+
+  const handleRemoveTool = (toolName: string) => {
+    // Optimistic local update; the extension echoes the authoritative chip list
+    // back in `updateAgentCommandTools`.
+    setAgentCommandTools((prev) => {
+      const next = (prev ?? []).filter(([name]: AgentCommandToolChip) => name !== toolName);
+      return next;
+    });
+    setAgentCommandEditDetails((prev: AgentCommandEditDetails) => {
+      const next = (prev.tools ?? []).filter((name: string) => name !== toolName);
+      return { ...prev, tools: next };
+    });
+    vscode.postMessage({
+      command: 'removeAgentCommandTool',
+      toolName,
+      tools: (agentCommandEditDetails.tools ?? []).filter((name: string) => name !== toolName)
+    });
+  };
+
+  // Clears the override: back to the tools enabled in the settings.
+  const handleUseSelectedTools = () => {
+    setAgentCommandTools(undefined);
+    updateDetails({ tools: undefined });
   };
 
   // Resets the persisted execution counter of the SAVED command. The extension
@@ -215,6 +303,9 @@ const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
               rows={8}
               style={{ height: 'auto', minHeight: '12em', resize: 'vertical' }}
             />
+            <span style={{ display: 'block', marginTop: '6px', fontSize: '0.85em', opacity: 0.8 }}>
+              {'Variables: {{today}}, {{now}}, {{workspace_folder}}, {{git_branch}} - replaced before the prompt is sent.'}
+            </span>
 
             <div style={{ marginBottom: '10px', marginTop: '10px' }}>
               <label className="checkbox-label" title="If enabled, the command does not send a prompt to the agent - for example it just sets a model or a setting.">
@@ -235,6 +326,133 @@ const AgentCommandEditor: React.FC<AgentCommandEditorProps> = ({
                 />
                 <span style={{ marginLeft: '8px' }}>Is script</span>
               </label>
+            </div>
+
+            {/*
+              Execution profile: which model / agent / tools this command runs
+              with. Anything left empty falls back to the selected value at the
+              time of execution, so existing commands behave exactly as before.
+            */}
+            <div className="single-button-frame">
+              <div className="frame-label">Tools Model (Optional)</div>
+              {agentCommandEditDetails.toolsModel == null ? (
+                <button
+                  onClick={handleSelectToolsModel}
+                  title="Select a tools model that is used only by this command (it is not started and does not change the selected model)."
+                  className="modern-btn secondary"
+                >
+                  Select
+                </button>
+              ) : (
+                <button
+                  onClick={handleDeselectToolsModel}
+                  title="Remove the command's tools model (the selected tools model is used again)."
+                  className="modern-btn secondary"
+                >
+                  Remove
+                </button>
+              )}
+              <span className="model-text">{agentCommandEditDetails.toolsModel?.name ?? ""}</span>
+              {agentCommandEditDetails.toolsModel == null ? (
+                <button
+                  onClick={handleMoreToolsModel}
+                  title="Add / delete / view / export / import tools models"
+                  className="modern-btn secondary"
+                >
+                  More
+                </button>
+              ) : (
+                <button
+                  onClick={handleShowToolsModel}
+                  title="Show the command's tools model details"
+                  className="modern-btn secondary"
+                >
+                  ...
+                </button>
+              )}
+            </div>
+            <div style={{ marginTop: '4px', marginBottom: '10px', fontSize: '12px', opacity: 0.7 }}>
+              Empty = the selected tools model.
+            </div>
+
+            <div className="single-button-frame">
+              <div className="frame-label">Agent (Optional)</div>
+              <button
+                onClick={handleSelectAgent}
+                title="Select the agent this command runs with (the selected agent is not changed)."
+                className="modern-btn secondary"
+              >
+                Select
+              </button>
+              {agentCommandEditDetails.agent !== "" && (
+                <button
+                  onClick={handleDeselectAgent}
+                  title="Remove the command's agent (the selected agent is used again)."
+                  className="modern-btn secondary"
+                >
+                  Remove
+                </button>
+              )}
+              <span className="model-text">
+                {agentCommandEditDetails.agent !== "" ? agentCommandEditDetails.agent : "(selected agent)"}
+              </span>
+              {agentCommandEditDetails.agent !== "" && (
+                <button
+                  onClick={handleShowAgentDetails}
+                  title="Show the command's agent details"
+                  className="modern-btn secondary"
+                >
+                  ...
+                </button>
+              )}
+            </div>
+            <div style={{ marginTop: '4px', marginBottom: '10px', fontSize: '12px', opacity: 0.7 }}>
+              Empty = the selected agent.
+            </div>
+
+            <div className="single-button-frame" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              <div className="frame-label">Tools (Optional)</div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  onClick={handleConfigureTools}
+                  title="Add or remove tools for this command"
+                  className="modern-btn secondary"
+                >
+                  Add/Remove Tools
+                </button>
+                <button
+                  onClick={handleUseSelectedTools}
+                  title="Clear the command's tool list - the tools enabled in the settings are used."
+                  className="modern-btn secondary"
+                >
+                  Use selected tools
+                </button>
+                <span className="model-text">{toolsLabel(agentCommandEditDetails.tools)}</span>
+              </div>
+              {agentCommandTools !== undefined && agentCommandTools.length > 0 && (
+                <div className="context-chips" style={{ marginTop: '10px', marginBottom: 0 }}>
+                  {agentCommandTools.map(([toolName, toolDescription]) => (
+                    <span className="context-chip" key={toolName} title={toolDescription || toolName}>
+                      <span className="chip-label">{toolName}</span>
+                      <button
+                        type="button"
+                        className="chip-remove"
+                        onClick={() => handleRemoveTool(toolName)}
+                        title={`Remove ${toolName} from this command`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.7 }}>
+                {agentCommandEditDetails.tools === undefined
+                  ? 'Using the tools enabled in the settings.'
+                  : (agentCommandEditDetails.tools.length === 0
+                    ? 'No tools for this command.'
+                    : 'This command can only call the tools listed above.')}
+              </div>
             </div>
 
             <span style={{ display: 'block', marginTop: '20px', marginBottom: '10px', fontWeight: 'bold' }}>{'Periodic Execution'}</span>

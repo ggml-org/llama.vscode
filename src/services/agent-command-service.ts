@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { AGENT_COMMAND, PREDEFINED_LISTS_KEYS, SETTING_NAME_FOR_LIST, UI_TEXT_KEYS } from "../constants";
 import { PREDEFINED_LISTS } from "../lists";
+import { ResolvedAgentCommandProfile, resolveAgentCommandProfile } from "./agent-command-profile";
 
 export class AgentCommandService {
     private app: Application;
@@ -147,6 +148,28 @@ export class AgentCommandService {
     }
 
     /**
+     * Resolves the effective execution profile (tools model / agent / tool list)
+     * of an agent command. Anything the command does not configure falls back to
+     * the currently selected model / agent / tools.
+     *
+     * Returns undefined for an unknown command (a .lvs script, a stale name) so
+     * the caller can keep today's ambient behaviour.
+     */
+    public resolveAgentCommandProfile(commandName?: string): ResolvedAgentCommandProfile | undefined {
+        if (!commandName) return undefined;
+        const command = this.getAgentCommand(commandName);
+        if (!command) return undefined;
+        const agents = (this.app.configuration.agents_list as Agent[])
+            .concat(PREDEFINED_LISTS.get(PREDEFINED_LISTS_KEYS.AGENTS) as Agent[]);
+        return resolveAgentCommandProfile(
+            command,
+            agents,
+            this.app.getToolsModel(),
+            this.app.isAgentSelected() ? this.app.getAgent() : undefined
+        );
+    }
+
+    /**
      * Writes executedTimes for one user-defined command (matched by name) and saves
      * the agent_commands setting. Returns false when the command does not exist or
      * the stored value already equals the new one (no write in that case - the
@@ -271,6 +294,9 @@ export class AgentCommandService {
         
         let agentCommands =  commands.map(cmd =>
             `${cmd.executePeriodically ? "⏰ " : ""}[${cmd.noPrompt?AGENT_COMMAND.type_preffix_script:AGENT_COMMAND.type_preffix_prompt}]${cmd.name} | ${cmd.description}` +
+            // Profile markers, appended AFTER the description so the picker
+            // parser (everything after the first "|") keeps working.
+            this.getAgentCommandProfileMarker(cmd) +
             // Progress of a scheduled command, appended AFTER the description so the
             // picker parser (everything after the first "|") keeps working.
             (cmd.executePeriodically
@@ -285,6 +311,24 @@ export class AgentCommandService {
         agentCommands = agentCommands.concat(scriptCommands)
         
         return agentCommands;
+    }
+
+    /**
+     * One-line marker describing the per-command execution profile, appended to
+     * the picker description. Empty when the command inherits everything.
+     */
+    private getAgentCommandProfileMarker(cmd: AgentCommand): string {
+        const parts: string[] = [];
+        if (cmd.toolsModel && typeof cmd.toolsModel.name === "string" && cmd.toolsModel.name.trim() !== "") {
+            parts.push(`model: ${cmd.toolsModel.name}`);
+        }
+        if (typeof cmd.agent === "string" && cmd.agent.trim() !== "") {
+            parts.push(`agent: ${cmd.agent}`);
+        }
+        if (cmd.tools !== undefined) {
+            parts.push(cmd.tools.length > 0 ? `tools: ${cmd.tools.length}` : "no tools");
+        }
+        return parts.length > 0 ? ` (${parts.join(", ")})` : "";
     }
 
     getAgentCmdsListForTelegram = () => {
@@ -412,6 +456,26 @@ export class AgentCommandService {
         // without the field starts at 0.
         newAgentCommand.executedTimes = Utils.normalizeExecutedTimes(newAgentCommand.executedTimes);
 
+        // Per-command execution profile. Only known keys survive (the object is
+        // written to the settings verbatim) and a blank name means "not set".
+        const importedModel = newAgentCommand.toolsModel;
+        if (importedModel && typeof importedModel === "object") {
+            const modelName = typeof importedModel.name === "string" ? this.app.modelService.sanitizeInput(importedModel.name) : "";
+            newAgentCommand.toolsModel = modelName.trim() === "" ? undefined : {
+                name: modelName,
+                endpoint: typeof importedModel.endpoint === "string" ? this.app.modelService.sanitizeInput(importedModel.endpoint) : "",
+                aiModel: typeof importedModel.aiModel === "string" ? this.app.modelService.sanitizeInput(importedModel.aiModel) : "",
+                isKeyRequired: Boolean(importedModel.isKeyRequired),
+                localStartCommand: typeof importedModel.localStartCommand === "string" ? this.app.modelService.sanitizeInput(importedModel.localStartCommand) : ""
+            };
+        } else {
+            newAgentCommand.toolsModel = undefined;
+        }
+        const importedAgent = typeof newAgentCommand.agent === "string" ? this.app.modelService.sanitizeInput(newAgentCommand.agent) : "";
+        newAgentCommand.agent = importedAgent.trim() === "" ? undefined : importedAgent;
+        // `[]` is meaningful ("no tools"), so only a missing / non-array value is dropped.
+        newAgentCommand.tools = Array.isArray(newAgentCommand.tools) ? newAgentCommand.tools.map((tool: any) => String(tool)) : undefined;
+
         await this.persistAgentCommandToSetting(newAgentCommand, agentCommands, settingName);
     }
 
@@ -427,6 +491,11 @@ export class AgentCommandService {
             "\nperiod (seconds): " + selectedAgentCommand.period +
             "\ntotal execution times: " + (selectedAgentCommand.totalExecutionTimes || "infinite") +
             "\nexecuted times: " + Utils.normalizeExecutedTimes(selectedAgentCommand.executedTimes) +
+            "\n\ntools model: " + (selectedAgentCommand.toolsModel?.name || "(selected)") +
+            "\nagent: " + (selectedAgentCommand.agent || "(selected)") +
+            "\ntools: " + (selectedAgentCommand.tools === undefined
+                ? "(selected)"
+                : (selectedAgentCommand.tools.length ? selectedAgentCommand.tools.join(", ") : "(none)")) +
             "\n\ncontext: " + (selectedAgentCommand.context ? selectedAgentCommand.context.join(", ") : "");
     }
 }

@@ -567,7 +567,12 @@ export class Tools {
         if (query == undefined || String(query).trim() == "") return "The search query is not provided."
 
         this.app.tools.addSelectedTools()
-        const allTools = this.tools.concat(this.vscodeTools)
+        // Honour the per-command tool selection of the running session: a session
+        // restricted to a few tools must not discover (and then call) others.
+        const session = this.app.llamaAgent?.getCurrentToolSession();
+        const allTools = session?.toolSelection
+            ? this.getToolSchemasForSelection(session.toolSelection)
+            : this.tools.concat(this.vscodeTools)
         // 1. Extract the descriptions of the selected tools
         const toolTexts = allTools.map(tool => (tool?.function?.name ?? "") + " " + (tool?.function?.description ?? ""))
         const tokenize = (text: string): string[] => {
@@ -1000,9 +1005,15 @@ export class Tools {
         return ret.split(/\r?\n/).join("  \n")
     }
     
-    public init = () => {
-        this.tools = [
-            ...(this.app.configuration.tool_run_terminal_command_enabled ? [
+    /**
+     * The catalog of the tools this extension (and the host) can offer: every
+     * built-in schema together with the settings flag that enables it. `init()`
+     * filters it, and a per-command tool selection (agent commands) picks from
+     * this catalog WITHOUT touching the `tool_<name>_enabled` settings.
+     */
+    private buildToolSchemas = (): { name: string; enabled: boolean; schema: any }[] => {
+        const catalog: { enabled: boolean; schema: any }[] = [
+            { enabled: this.app.configuration.tool_run_terminal_command_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1023,8 +1034,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_search_source_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_search_source_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1048,8 +1059,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_read_file_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_read_file_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1082,8 +1093,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_list_directory_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_list_directory_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1104,8 +1115,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_regex_search_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_regex_search_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1131,8 +1142,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_delete_file_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_delete_file_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1153,8 +1164,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_get_diff_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_get_diff_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1168,8 +1179,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_edit_file_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_edit_file_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1200,8 +1211,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_ask_user_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_ask_user_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1222,8 +1233,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_multi_edit_file_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_multi_edit_file_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1264,8 +1275,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_custom_tool_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_custom_tool_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1279,8 +1290,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_custom_eval_tool_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_custom_eval_tool_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1299,8 +1310,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_llama_vscode_help_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_llama_vscode_help_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1314,8 +1325,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_update_todo_list_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_update_todo_list_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1334,8 +1345,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_create_agent_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_create_agent_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1354,8 +1365,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_delegate_task_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_delegate_task_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1378,8 +1389,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_get_errors_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_get_errors_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1398,8 +1409,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_rename_symbol_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_rename_symbol_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1434,8 +1445,8 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_web_browser_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_web_browser_enabled, schema: 
             {
                 "type": "function",
                 "function": {
@@ -1466,34 +1477,159 @@ export class Tools {
                     "strict": true
                 }
             }
-            ] : []),
-            ...(this.app.configuration.tool_search_tools_enabled ? [
+            },
+            { enabled: this.app.configuration.tool_search_tools_enabled, schema: 
             this.getSearchToolsTool(),
-            ] : []),
-        ] 
-        
-        for (let tool of this.app.configuration.tools_custom){
-            if (tool.enabled) {
-                this.tools.push(tool.tool)
-                if (tool.tool_function && fs.existsSync(tool.tool_function)) {
-                    let toolFunction = Utils.getFunctionFromFile(tool.tool_function);
-                    this.toolsFunc.set(tool.tool.function.name, toolFunction as (...args: any[]) => any )
-                } else {                   
-                    this.toolsFunc.set(tool.tool.function.name, Plugin.getFunction(tool.tool_function) as (...args: any[]) => any )
-                }
-                if (tool.tool_function_desc && fs.existsSync(tool.tool_function_desc)) {
-                    let toolFunction = Utils.getFunctionFromFile(tool.tool_function_desc);
-                    this.toolsFuncDesc.set(tool.tool.function.name, toolFunction as (...args: any[]) => any )
-                } else {
-                    this.toolsFuncDesc.set(tool.tool.function.name, Plugin.getFunction(tool.tool_function_desc) as (...args: any[]) => any )
-                }
-            }
+            },
+        ];
+
+        // Custom tools are gated by their own `enabled` flag, not by a
+        // tool_<name>_enabled setting.
+        for (let tool of this.app.configuration.tools_custom) {
+            catalog.push({ enabled: Boolean(tool?.enabled), schema: tool?.tool });
         }
-        
+
+        // A schema without a name cannot be called, so it is not offered.
+        return catalog
+            .filter(entry => typeof entry?.schema?.function?.name === "string" && entry.schema.function.name.trim() !== "")
+            .map(entry => ({ name: entry.schema.function.name, enabled: Boolean(entry.enabled), schema: entry.schema }));
+    }
+
+    public init = () => {
+        // Identical output to the pre-refactor version: the schemas of the
+        // enabled tools, in catalog order. Custom tool executors are registered
+        // for exactly those tools.
+        const catalog = this.buildToolSchemas();
+        this.tools = catalog.filter(entry => entry.enabled).map(entry => entry.schema);
+        this.registerCustomToolFunctions(this.tools.map(tool => tool?.function?.name));
     }
 
     getTools = () => {
         return this.tools;
+    }
+
+    /**
+     * Registers the executors (and the description functions) of the given
+     * custom tools, regardless of their global `enabled` flag. Selected tools
+     * that are globally disabled still have to be callable - otherwise
+     * `processToolCallsForSession` answers "Tool not found".
+     *
+     * Idempotent: the maps are only written when the name is missing or points
+     * to a different function, so repeated init()/selection calls are cheap.
+     */
+    private registerCustomToolFunctions = (names: (string | undefined)[]) => {
+        const wanted = new Set(names.filter((name): name is string => typeof name === "string"));
+        if (wanted.size === 0) return;
+        for (let tool of this.app.configuration.tools_custom) {
+            const toolName = tool?.tool?.function?.name;
+            if (typeof toolName !== "string" || !wanted.has(toolName)) continue;
+            this.registerCustomToolFunction(tool);
+        }
+    }
+
+    /**
+     * Registers ONE custom tool's executor + description function. Safe to call
+     * repeatedly (a built-in tool with the same name is never overwritten by a
+     * custom definition that has no function configured).
+     */
+    private registerCustomToolFunction = (tool: any) => {
+        const toolName = tool?.tool?.function?.name;
+        if (typeof toolName !== "string" || toolName.trim() === "") return;
+        try {
+            if (tool.tool_function && fs.existsSync(tool.tool_function)) {
+                const toolFunction = Utils.getFunctionFromFile(tool.tool_function);
+                this.toolsFunc.set(toolName, toolFunction as (...args: any[]) => any);
+            } else if (tool.tool_function) {
+                this.toolsFunc.set(toolName, Plugin.getFunction(tool.tool_function) as (...args: any[]) => any);
+            }
+            if (tool.tool_function_desc && fs.existsSync(tool.tool_function_desc)) {
+                const toolFunctionDesc = Utils.getFunctionFromFile(tool.tool_function_desc);
+                this.toolsFuncDesc.set(toolName, toolFunctionDesc as (...args: any[]) => any);
+            } else if (tool.tool_function_desc) {
+                this.toolsFuncDesc.set(toolName, Plugin.getFunction(tool.tool_function_desc) as (...args: any[]) => any);
+            }
+        } catch (error) {
+            // A broken custom tool must not break the whole request.
+            console.error('Failed to register custom tool ' + toolName + ':', error);
+        }
+    }
+
+    /**
+     * Schemas for exactly the given tool names (built-in, custom and
+     * enabled-agnostic). The order follows `names`; unknown names are skipped.
+     * Used by the per-agent-command tool selection.
+     */
+    public getToolSchemasForSelection(names: string[]): any[] {
+        if (!Array.isArray(names) || names.length === 0) return [];
+        const catalog = this.buildToolSchemas();
+        const byName = new Map<string, any>();
+        for (const entry of catalog) {
+            if (!byName.has(entry.name)) byName.set(entry.name, entry.schema);
+        }
+        const schemas: any[] = [];
+        for (const name of names) {
+            const key = String(name);
+            let schema = byName.get(key);
+            if (!schema) {
+                // The editor also offers the VS Code language-model tools (see
+                // getSelectableToolNames), so a selection may name one of them.
+                // They have no built-in executor; only their schema is needed here.
+                schema = this.getVscodeToolSchemaByName(key);
+            }
+            if (!schema) continue;
+            // A selected custom tool may be globally disabled: its executor has
+            // to exist anyway, otherwise the call answers "Tool not found".
+            const customTool = (this.app.configuration.tools_custom ?? []).find(tool => tool?.tool?.function?.name === key);
+            if (customTool) this.registerCustomToolFunction(customTool);
+            schemas.push(schema);
+        }
+        return schemas;
+    }
+
+    /** [name, description] pairs for the Agent Command Editor chips. */
+    public getToolDescriptions(names: string[]): [string, string][] {
+        if (!Array.isArray(names) || names.length === 0) return [];
+        const catalog = this.buildToolSchemas();
+        const byName = new Map<string, string>();
+        for (const entry of catalog) {
+            if (!byName.has(entry.name)) byName.set(entry.name, String(entry.schema?.function?.description ?? ""));
+        }
+        const descriptions: [string, string][] = [];
+        for (const name of names) {
+            const key = String(name);
+            if (!byName.has(key)) {
+                // A VS Code language-model tool selected for a command still needs
+                // a chip, even when a built-in of the same name is disabled.
+                const vscodeSchema = this.getVscodeToolSchemaByName(key);
+                if (!vscodeSchema) continue;
+                descriptions.push([key, String(vscodeSchema?.function?.description ?? "")]);
+                continue;
+            }
+            descriptions.push([key, byName.get(key) ?? ""]);
+        }
+        return descriptions;
+    }
+
+    /**
+     * Names of every tool that can be selected: built-in, custom and the
+     * VS Code language-model tools. Includes the tools that are currently
+     * disabled, because a per-command tool list may select any of them.
+     */
+    public getSelectableToolNames(): string[] {
+        const names: string[] = [];
+        const seen = new Set<string>();
+        for (const entry of this.buildToolSchemas()) {
+            if (seen.has(entry.name)) continue;
+            seen.add(entry.name);
+            names.push(entry.name);
+        }
+        for (const tool of vscode.lm?.tools ?? []) {
+            if (typeof tool?.name !== "string" || tool.name.trim() === "") continue;
+            if (seen.has(tool.name)) continue;
+            seen.add(tool.name);
+            names.push(tool.name);
+        }
+        return names;
     }
 
     getLlamaVscodeToolsMap = (): Map<string, boolean> => {
@@ -1571,36 +1707,54 @@ export class Tools {
         }
     }
 
+    /**
+     * Converts one VS Code language-model tool into a chat-completions function
+     * schema. Returns undefined when the tool exposes no object input schema -
+     * such a tool cannot be described to the model, so it is not offered.
+     */
+    private getVscodeToolSchema = (tool: any): any | undefined => {
+        if (!tool?.inputSchema || !('properties' in tool.inputSchema)) return undefined;
+        const propertyNames: string[] = Object.keys((tool.inputSchema as { [key: string]: any; })["properties"] ?? {});
+        let toolProperties = {};
+        let toolRequiredProps: string[] = [];
+        for (let property of propertyNames) {
+            const propType = tool.inputSchema.properties ? (tool.inputSchema.properties as { [key: string]: any; })[property].type : "";
+            const propDesc = tool.inputSchema.properties ? (tool.inputSchema.properties as { [key: string]: any; })[property].description : "";
+            toolProperties = { ...toolProperties, [property]: { type: propType, description: propDesc } };
+            toolRequiredProps = (tool.inputSchema as { [key: string]: any; })["required"];
+        }
+        return {
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": {
+                    "type": "object",
+                    "properties": toolProperties
+                },
+                "required": toolRequiredProps,
+                "strict": true
+            },
+        };
+    }
+
     addSelectedTools = () => {
         this.vscodeTools = [];
-        for (let tool of vscode.lm.tools) {
-            if (this.vscodeToolsSelected.has(tool.name) && tool.inputSchema && tool.inputSchema  && 'properties' in tool.inputSchema) {
-                let propertyNames: string[] = Object.keys((tool.inputSchema as { [key: string]: any; })["properties"]);
-                let toolProperties = {};
-                let toolRequiredProps = []
-                for (let property of propertyNames) {
-                    let propType = tool.inputSchema.properties ? (tool.inputSchema.properties as { [key: string]: any; })[property].type : "";
-                    let propDesc = tool.inputSchema.properties ? (tool.inputSchema.properties as { [key: string]: any; })[property].description : "";
-                    toolProperties = { ...toolProperties, [property]: { type: propType, description: propDesc } };
-                    toolRequiredProps = (tool.inputSchema as { [key: string]: any; })["required"];
-                }
-                let newTool = {
-                    "type": "function",
-                    "function": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": {
-                            "type": "object",
-                            "properties": toolProperties
-                        },
-                        "required": toolRequiredProps,
-                        "strict": true
-                    },
-                };
-                this.vscodeTools.push(newTool);
-            }
-
+        for (let tool of vscode.lm?.tools ?? []) {
+            if (!this.vscodeToolsSelected.has(tool.name)) continue;
+            const schema = this.getVscodeToolSchema(tool);
+            if (schema) this.vscodeTools.push(schema);
         }
+    }
+
+    /**
+     * Schema of ONE named VS Code language-model tool, or undefined when the host
+     * does not expose such a tool. Used by the per-command tool selection, which
+     * may name a VS Code tool of a currently DISABLED built-in.
+     */
+    private getVscodeToolSchemaByName = (name: string): any | undefined => {
+        const tool = (vscode.lm?.tools ?? []).find((candidate: any) => candidate?.name === name);
+        return tool ? this.getVscodeToolSchema(tool) : undefined;
     }
 
     private async confirmToolPermission(confirmText: string): Promise<[any, any]> {

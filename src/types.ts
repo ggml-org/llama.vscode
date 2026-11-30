@@ -82,7 +82,14 @@ export interface AgentCommand {
     period?: number,
     totalExecutionTimes?: number,
     // Number of scheduled executions already performed (persisted with the command).
-    executedTimes?: number
+    executedTimes?: number,
+    // ---- per-command execution profile (all optional = inherit) ----
+    /** Tools model used by this command. Missing/blank name = the selected tools model. */
+    toolsModel?: LlmModel,
+    /** Agent NAME (agents_list or predefined). Missing/blank = the selected agent. */
+    agent?: string,
+    /** Exact tool names. `[]` = no tools at all. Missing = the enabled/selected tools. */
+    tools?: string[]
 }
 
 export interface chatMessage {

@@ -791,6 +791,52 @@
                 "type": "number",
                 "description": "Number of periodic executions already performed. Maintained by the extension, persisted with the command (survives a restart). Use the Reset button in the agent command editor to set it back to 0.",
                 "default": 0
+              },
+              "toolsModel": {
+                "type": "object",
+                "description": "Optional tools model used by this command. When omitted (or with an empty name), the selected tools model is used.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name for this model to be shown to the user"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "description": "The endpoint, from where to access the model",
+                    "default": ""
+                  },
+                  "aiModel": {
+                    "type": "string",
+                    "description": "The name of the AI model as expected by the provider",
+                    "default": ""
+                  },
+                  "isKeyRequired": {
+                    "type": "boolean",
+                    "description": "Is key requried for the endpoint",
+                    "default": false
+                  },
+                  "localStartCommand": {
+                    "type": "string",
+                    "description": "Command to be used for sterting the model locally.",
+                    "default": ""
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "agent": {
+                "type": "string",
+                "description": "Optional name of the agent to be used by this command. When empty, the selected agent is used.",
+                "default": ""
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional list of the tools available to this command. When omitted, the tools enabled in the settings are used. An empty list means no tools.",
+                "default": []
               }
             },
             "required": [
@@ -1665,6 +1711,11 @@
           "type": "number",
           "default": 10,
           "description": "Max number of .md files to store in auto memory. The AI will be instructed  to reorganize the auto memory files if they are more than the limit."
+        },
+        "llama-vscode.prompt_variables_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable/disable the {{variable}} placeholders in the agent prompt and query ({{today}}, {{now}}, {{workspace_folder}}, {{git_branch}}, ...)."
         },
         "llama-vscode.popup_max_chars": {
           "type": "number",
