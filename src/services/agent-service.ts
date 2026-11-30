@@ -155,7 +155,7 @@ export class AgentService {
             canPickMany: true,
             placeHolder: 'Select tools for the agent'
         });
-        const tools = selectedToolsItems ? selectedToolsItems.map(item => item.label) : currentTools;
+        const tools =   selectedToolsItems ? selectedToolsItems.map(item => item.label) : currentTools;
 
         return tools;
     }

@@ -86,6 +86,16 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
                     ["saveEditAgentCommand", this.saveEditAgentCommand],
                     ["resetExecutedTimes", this.resetExecutedTimes],
                     ["deleteEditAgentCommand", this.deleteEditAgentCommand],
+                    // Per-command execution profile (Agent Command Editor).
+                    ["selectAgentCommandToolsModel", this.selectAgentCommandToolsModel],
+                    ["deselectAgentCommandToolsModel", this.deselectAgentCommandToolsModel],
+                    ["moreAgentCommandToolsModel", this.moreAgentCommandToolsModel],
+                    ["showAgentCommandToolsModel", this.showAgentCommandToolsModel],
+                    ["selectAgentCommandAgent", this.selectAgentCommandAgent],
+                    ["deselectAgentCommandAgent", this.deselectAgentCommandAgent],
+                    ["showAgentCommandAgentDetails", this.showAgentCommandAgentDetails],
+                    ["configureAgentCommandTools", this.configureAgentCommandTools],
+                    ["removeAgentCommandTool", this.removeAgentCommandTool],
                     ["showAgentViewLocation", this.showAgentViewLocation],
                     ["showSelectedModels", this.showSelectedModels],
                     ["getFileList", this.getFileList],
@@ -157,7 +167,7 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
     }
 
     sendInSessionText = async (message: any, webviewView: vscode.WebviewView) => {
-        const accepted = this.app.llamaAgent.setInSessionText(message.text ?? "");
+        const accepted = await this.app.llamaAgent.setInSessionText(message.text ?? "");
         if (!accepted) {
             // No foreground session is listening (the run finished between the
             // click and this handler): hand the text back so the composer can
@@ -352,9 +362,32 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             period: message.period !== undefined && message.period !== "" ? Number(message.period) : undefined,
             totalExecutionTimes: message.totalExecutionTimes !== undefined && message.totalExecutionTimes !== "" ? Number(message.totalExecutionTimes) : undefined,
             // A brand-new command starts with a fresh budget.
-            executedTimes: 0
+            executedTimes: 0,
+            ...this.getAgentCommandProfileFields(message)
         };
         this.addEditAgentCommandToUi(newAgentCommand);
+    }
+
+    /**
+     * Normalises the per-command execution profile fields of an editor message.
+     * A blank model / agent means "use the selected one", so the key is dropped
+     * instead of persisting an empty value. `tools` keeps its three states:
+     * absent (inherit), [] (no tools) and a list.
+     */
+    private getAgentCommandProfileFields(message: any): Pick<AgentCommand, "toolsModel" | "agent" | "tools"> {
+        const result: Pick<AgentCommand, "toolsModel" | "agent" | "tools"> = {};
+        const model = message?.toolsModel as LlmModel | null | undefined;
+        if (model && typeof model.name === "string" && model.name.trim() !== "") {
+            result.toolsModel = model;
+        }
+        const agent = typeof message?.agent === "string" ? message.agent.trim() : "";
+        if (agent !== "") {
+            result.agent = agent;
+        }
+        if (message?.tools !== undefined) {
+            result.tools = Array.isArray(message.tools) ? message.tools.map((name: any) => String(name)) : undefined;
+        }
+        return result;
     }
 
     copyAsNewAgentCommand = async (message: any, webviewView: vscode.WebviewView) => {
@@ -384,7 +417,8 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             executePeriodically: Boolean(message.executePeriodically),
             startTime: message.startTime ?? "",
             period: message.period !== undefined && message.period !== "" ? Number(message.period) : undefined,
-            totalExecutionTimes: message.totalExecutionTimes !== undefined && message.totalExecutionTimes !== "" ? Number(message.totalExecutionTimes) : undefined
+            totalExecutionTimes: message.totalExecutionTimes !== undefined && message.totalExecutionTimes !== "" ? Number(message.totalExecutionTimes) : undefined,
+            ...this.getAgentCommandProfileFields(message)
         };
         await this.app.agentCommandService.addUpdateAgentCommand(agentCommandToSave);
     }
@@ -392,6 +426,126 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
     deleteEditAgentCommand = async (message: any, webviewView: vscode.WebviewView) => {
         await this.app.agentCommandService.deleteAgentCommandByName(message.commandName);
         this.addEditAgentCommandToUi (null as any)
+    }
+
+    // ---- Per-command execution profile (Agent Command Editor) ----------------
+    // Every handler here edits ONLY the editor state in the webview. Nothing is
+    // persisted and no model is started: a scheduled run must never change the
+    // user's currently selected tools model / agent / tools.
+
+    selectAgentCommandToolsModel = async (message: any, webviewView: vscode.WebviewView) => {
+        // `shoudStartModel = false`: starting a local model would hijack the
+        // foreground and persist a global selection.
+        const model = await this.app.modelService.selectModel(ModelType.Tools, this.app.configuration.tools_models_list, false);
+        // Cancelling the picker keeps the current value (undefined != "remove").
+        if (!model) return;
+        webviewView.webview.postMessage({
+            command: 'updateAgentCommandToolsModel',
+            model
+        });
+    }
+
+    deselectAgentCommandToolsModel = async (message: any, webviewView: vscode.WebviewView) => {
+        webviewView.webview.postMessage({
+            command: 'updateAgentCommandToolsModel',
+            model: null
+        });
+    }
+
+    moreAgentCommandToolsModel = async (message: any, webviewView: vscode.WebviewView) => {
+        await this.app.modelService.processModelActions(ModelType.Tools);
+    }
+
+    showAgentCommandToolsModel = async (message: any, webviewView: vscode.WebviewView) => {
+        // `message.model` is the command's model. `app.getToolsModel()` would show
+        // the SELECTED model, which is not what the editor displays.
+        const model = message?.model as LlmModel | undefined;
+        if (!model) {
+            vscode.window.showWarningMessage("The agent command has no tools model. The selected tools model is used.");
+            return;
+        }
+        await this.app.dialogs.showOkDialog("Model details: \n\n" + this.app.modelService.getDetails(model));
+    }
+
+    selectAgentCommandAgent = async (message: any, webviewView: vscode.WebviewView) => {
+        // Same list and index parsing as AgentService.pickAndSelectAgent(), but
+        // without selecting the agent globally.
+        const agentsList = this.app.configuration.agents_list as Agent[];
+        const predefinedAgents = PREDEFINED_LISTS.get(PREDEFINED_LISTS_KEYS.AGENTS) as Agent[];
+        const allAgents = agentsList.concat(predefinedAgents);
+
+        const agentItems: vscode.QuickPickItem[] = [];
+        let i = 0;
+        for (const agent of agentsList) {
+            i++;
+            agentItems.push({ label: i + ". " + agent.name, description: agent.description });
+        }
+        for (const agent of predefinedAgents) {
+            i++;
+            agentItems.push({ label: i + ". (predefined) " + agent.name, description: agent.description });
+        }
+        agentItems.push({ label: (agentItems.length + 1) + ". Use the selected agent", description: "" });
+
+        const agentItem = await vscode.window.showQuickPick(agentItems);
+        if (!agentItem) return;
+
+        let selectedAgent: Agent | undefined;
+        const index = parseInt(agentItem.label.split(". ")[0], 10) - 1;
+        if (index === allAgents.length) {
+            // "Use the selected agent" -> no per-command agent.
+            webviewView.webview.postMessage({ command: 'updateAgentCommandAgent', name: "" });
+            return;
+        }
+        selectedAgent = allAgents[index];
+        if (!selectedAgent) return;
+
+        webviewView.webview.postMessage({
+            command: 'updateAgentCommandAgent',
+            name: selectedAgent.name
+        });
+    }
+
+    deselectAgentCommandAgent = async (message: any, webviewView: vscode.WebviewView) => {
+        webviewView.webview.postMessage({
+            command: 'updateAgentCommandAgent',
+            name: ""
+        });
+    }
+
+    showAgentCommandAgentDetails = async (message: any, webviewView: vscode.WebviewView) => {
+        const name = String(message?.name ?? "").trim();
+        if (name === "") {
+            vscode.window.showWarningMessage("The agent command has no agent. The selected agent is used.");
+            return;
+        }
+        const agents = (this.app.configuration.agents_list as Agent[])
+            .concat(PREDEFINED_LISTS.get(PREDEFINED_LISTS_KEYS.AGENTS) as Agent[]);
+        const agent = agents.find(candidate => candidate?.name === name);
+        if (!agent) {
+            vscode.window.showWarningMessage(`Agent "${name}" was not found.`);
+            return;
+        }
+        await this.app.dialogs.showOkDialog("Agent details: \n\n" + this.app.agentService.getAgentDetailsAsString(agent));
+    }
+
+    configureAgentCommandTools = async (message: any, webviewView: vscode.WebviewView) => {
+        // Reuses the agent editor picker, which already pre-selects `picked:`.
+        const names = await this.app.agentService.selectTools(message?.tools ?? []);
+        webviewView.webview.postMessage({
+            command: 'updateAgentCommandTools',
+            // getToolDescriptions() also covers disabled and custom tools, which
+            // getTools() (the globally enabled set) does not.
+            files: this.app.tools.getToolDescriptions(names)
+        });
+    }
+
+    removeAgentCommandTool = async (message: any, webviewView: vscode.WebviewView) => {
+        const current = Array.isArray(message?.tools) ? message.tools.map((name: any) => String(name)) : [];
+        const remaining = current.filter((name: string) => name !== message?.toolName);
+        webviewView.webview.postMessage({
+            command: 'updateAgentCommandTools',
+            files: this.app.tools.getToolDescriptions(remaining)
+        });
     }
 
     resetExecutedTimes = async (message: any, webviewView: vscode.WebviewView) => {
@@ -1296,7 +1450,18 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
                 startTime: agentCommand?.startTime ?? "",
                 period: agentCommand?.period ?? "",
                 totalExecutionTimes: agentCommand?.totalExecutionTimes ?? "",
-                executedTimes: agentCommand?.executedTimes ?? 0
+                executedTimes: agentCommand?.executedTimes ?? 0,
+                // Per-command execution profile. `tools` stays undefined when the
+                // command inherits the enabled tools - the UI distinguishes it
+                // from an explicit empty list ("no tools"). The descriptions are
+                // posted alongside so the editor can render the chips without a
+                // second round trip.
+                toolsModel: agentCommand?.toolsModel ?? null,
+                agent: agentCommand?.agent ?? "",
+                tools: agentCommand?.tools,
+                toolDescriptions: agentCommand?.tools
+                    ? this.app.tools.getToolDescriptions(agentCommand.tools)
+                    : undefined
             });
         }, 500);
     }

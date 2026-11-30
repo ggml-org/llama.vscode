@@ -117,6 +117,7 @@ export class Configuration {
     tools_max_iterations = 50;
     auto_memory_enabled = true;
     max_auto_memory_files = 10;
+    prompt_variables_enabled = true;
     plan_review_frequency = 5;
     reminder_edit_file_frequency = 5
     tools_log_calls = false;
@@ -296,6 +297,7 @@ export class Configuration {
         this.web_browser_allow_local_urls = Boolean(config.get<boolean>("web_browser_allow_local_urls"));
         this.auto_memory_enabled = Boolean(config.get<boolean>("auto_memory_enabled"));
         this.max_auto_memory_files = Number(config.get<number>("max_auto_memory_files"));
+        this.prompt_variables_enabled = Boolean(config.get<boolean>("prompt_variables_enabled"));
         this.plan_review_frequency = Number(config.get<number>("plan_review_frequency"));
         this.reminder_edit_file_frequency = Number(config.get<number>("reminder_edit_file_frequency"));
         this.tools_log_calls = Boolean(config.get<boolean>("tools_log_calls"));

@@ -20,7 +20,25 @@ export interface AgentCommandEditDetails {
   period: string;
   totalExecutionTimes: string;
   executedTimes: string;
+  /** Full model object; null = no per-command model (use the selected one). */
+  toolsModel: AgentCommandToolsModel | null;
+  /** Agent name; "" = use the selected agent. */
+  agent: string;
+  /** undefined = inherit the enabled tools; [] = explicitly no tools. */
+  tools: string[] | undefined;
 }
+
+/** The subset of a model the editor needs (the full `LlmModel` is compatible). */
+export interface AgentCommandToolsModel {
+  name: string;
+  endpoint?: string;
+  aiModel?: string;
+  isKeyRequired?: boolean;
+  localStartCommand?: string;
+}
+
+/** A tool chip: [name, description]. */
+export type AgentCommandToolChip = [string, string];
 
 export interface PeriodParts {
   days: string;
@@ -39,7 +57,10 @@ export const emptyAgentCommandEditDetails: AgentCommandEditDetails = {
   startTime: "",
   period: "",
   totalExecutionTimes: "",
-  executedTimes: "0"
+  executedTimes: "0",
+  toolsModel: null,
+  agent: "",
+  tools: undefined
 };
 
 export const emptyPeriodParts: PeriodParts = {
@@ -121,8 +142,43 @@ export const detailsFromLoadAgentCommandMessage = (message: any): AgentCommandEd
   startTime: message?.startTime ?? "",
   period: message?.period !== undefined && message?.period !== null && message?.period !== "" ? String(message.period) : "",
   totalExecutionTimes: message?.totalExecutionTimes !== undefined && message?.totalExecutionTimes !== null ? String(message.totalExecutionTimes) : "",
-  executedTimes: message?.executedTimes !== undefined && message?.executedTimes !== null ? String(message.executedTimes) : "0"
+  executedTimes: message?.executedTimes !== undefined && message?.executedTimes !== null ? String(message.executedTimes) : "0",
+  toolsModel: normalizeToolsModel(message?.toolsModel),
+  agent: typeof message?.agent === "string" ? message.agent : "",
+  tools: normalizeTools(message?.tools)
 });
+
+/**
+ * A model without a usable name is not a configured model - it would render an
+ * empty chip and could never resolve an endpoint.
+ */
+export const normalizeToolsModel = (model: any): AgentCommandToolsModel | null => {
+  if (!model || typeof model !== "object") return null;
+  if (typeof model.name !== "string" || model.name.trim() === "") return null;
+  return {
+    name: model.name,
+    endpoint: typeof model.endpoint === "string" ? model.endpoint : undefined,
+    aiModel: typeof model.aiModel === "string" ? model.aiModel : undefined,
+    isKeyRequired: Boolean(model.isKeyRequired),
+    localStartCommand: typeof model.localStartCommand === "string" ? model.localStartCommand : undefined
+  };
+};
+
+/**
+ * Three-state normalisation: undefined = inherit the enabled tools, [] = no
+ * tools, array = exactly those tools. Anything else counts as "inherit".
+ */
+export const normalizeTools = (tools: any): string[] | undefined => {
+  if (!Array.isArray(tools)) return undefined;
+  return tools.map((name: any) => String(name));
+};
+
+/** Short human readable label for the tool selection state. */
+export const toolsLabel = (tools?: string[]): string => {
+  if (tools === undefined) return "(selected tools)";
+  if (tools.length === 0) return "(no tools)";
+  return tools.length === 1 ? "1 tool" : `${tools.length} tools`;
+};
 
 // Restores persisted webview state (vscode.getState()) into valid editor state.
 export const detailsFromPersistedState = (details: any): AgentCommandEditDetails => {
@@ -137,7 +193,11 @@ export const detailsFromPersistedState = (details: any): AgentCommandEditDetails
     startTime: typeof details.startTime === "string" ? details.startTime : "",
     period: details.period !== undefined && details.period !== null ? String(details.period) : "",
     totalExecutionTimes: details.totalExecutionTimes !== undefined && details.totalExecutionTimes !== null ? String(details.totalExecutionTimes) : "",
-    executedTimes: details.executedTimes !== undefined && details.executedTimes !== null ? String(details.executedTimes) : "0"
+    executedTimes: details.executedTimes !== undefined && details.executedTimes !== null ? String(details.executedTimes) : "0",
+    // A stale persisted object must never turn a model into a plain string.
+    toolsModel: normalizeToolsModel(details.toolsModel),
+    agent: typeof details.agent === "string" ? details.agent : "",
+    tools: normalizeTools(details.tools)
   };
 };
 

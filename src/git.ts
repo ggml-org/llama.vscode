@@ -122,4 +122,20 @@ export class Git {
             return "";
         }
     }
+
+    /**
+     * Name of the current branch of the first repository, "" when git is not
+     * installed / the folder is not a repo / HEAD is detached or unborn.
+     * Never throws: the value only feeds a prompt variable.
+     */
+    getCurrentBranch = async (): Promise<string> => {
+        try {
+            const git = vscode.extensions.getExtension('vscode.git')?.exports?.getAPI(1);
+            const repo = git?.repositories?.[0];
+            return repo?.state?.HEAD?.name ?? "";
+        } catch (error) {
+            console.error("Failed to read the git branch:", error);
+            return "";
+        }
+    };
 }

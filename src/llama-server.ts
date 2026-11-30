@@ -216,13 +216,28 @@ interface OpenAIModelsResponse {
     data: OpenAICompatibleModel[];
 }
 
-interface RequestDetailsOverride {
+export interface RequestDetailsOverride {
     endpoint: string;
     model?: string;
     requestConfig?: AxiosRequestConfig;
     trace?: RequestTraceContext;
     tools?: unknown[];
     toolChoice?: unknown;
+}
+
+/**
+ * Per-request overrides for an agent completion. Used by the agent command
+ * execution profile: a command may pin its own tools model and its own tool
+ * list, and a background session must not book its tokens on the chat the user
+ * is looking at.
+ */
+export interface AgentRequestOverrides {
+    /** Per-command tools model. Undefined = the selected tools model. */
+    model?: LlmModel;
+    /** Exact tool names for the request payload. Undefined = the enabled tools. */
+    tools?: string[];
+    /** False for background sessions: their tokens must not be booked on the loaded chat. */
+    trackChatTokens?: boolean;
 }
 
 interface ResolvedRequestDetails {
@@ -452,36 +467,48 @@ export class LlamaServer {
           };
     }
 
-    private getToolsRequestDetails(): ResolvedRequestDetails {
-        const selectedModel: LlmModel = this.app.getToolsModel();
-        let model = this.app.configuration.ai_model;
-        if (selectedModel?.aiModel) {
-            model = selectedModel.aiModel;
+    /**
+     * Request details (endpoint, model id, axios config incl. the API key) for
+     * an explicitly given tools model. The per-command override path and the
+     * default path share this body, so both behave identically.
+     */
+    public getToolsRequestDetailsFor(model: LlmModel): RequestDetailsOverride {
+        let aiModel = this.app.configuration.ai_model;
+        if (model?.aiModel) {
+            aiModel = model.aiModel;
         }
 
         let endpoint = this.app.configuration.endpoint_tools;
-        if (selectedModel?.endpoint) {
-            endpoint = selectedModel.endpoint;
+        if (model?.endpoint) {
+            endpoint = model.endpoint;
         }
 
         let requestConfig = this.app.configuration.axiosRequestConfigTools;
-        if (selectedModel?.isKeyRequired) {
-            const apiKey = this.app.persistence.getApiKey(selectedModel.endpoint ?? "");
+        if (model?.isKeyRequired) {
+            const apiKey = this.app.persistence.getApiKey(model.endpoint ?? "");
             if (apiKey) {
                 requestConfig = {
                     headers: {
                         Authorization: `Bearer ${apiKey}`,
                         "Content-Type": "application/json",
-                        ...(selectedModel.endpoint?.includes("orcarouter.ai") ? { "X-OrcaRouter-Include-Cost": true } : {}),
+                        ...(model.endpoint?.includes("orcarouter.ai") ? { "X-OrcaRouter-Include-Cost": true } : {}),
                     },
                 };
-            } 
+            }
         }
 
+        return { endpoint, model: aiModel, requestConfig };
+    }
+
+    private getToolsRequestDetails(): ResolvedRequestDetails {
+        const selectedModel: LlmModel = this.app.getToolsModel();
+        // The selected model is kept for the callers that need to know which
+        // model was used; every request field comes from the shared builder.
+        const details = this.getToolsRequestDetailsFor(selectedModel);
         return {
-            endpoint,
-            model,
-            requestConfig,
+            endpoint: details.endpoint,
+            model: details.model ?? this.app.configuration.ai_model,
+            requestConfig: details.requestConfig ?? this.app.configuration.axiosRequestConfigTools,
             selectedModel,
         };
     }
@@ -574,10 +601,14 @@ export class LlamaServer {
     }
 
 
-    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "") {
+    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "", toolNames?: string[]) {
         this.app.tools.addSelectedTools();
         let toolChoice = "auto";
-        let allTools = [...this.app.tools.getTools(),  ...this.app.tools.vscodeTools]
+        // A per-command tool selection replaces the globally enabled set; the
+        // selection is authoritative, including an empty list (no tools).
+        let allTools = toolNames !== undefined
+            ? this.app.tools.getToolSchemasForSelection(toolNames)
+            : [...this.app.tools.getTools(),  ...this.app.tools.vscodeTools]
         
         if (model.trim().startsWith("kimi-k3") && endpoint.toLowerCase().includes("api.moonshot.ai")) {
             allTools = [this.app.tools.getSearchToolsTool()];
@@ -727,8 +758,17 @@ export class LlamaServer {
         );
     }
 
-    async getToolsModelTokenLimits(): Promise<ResolvedModelTokenLimits> {
-        const { endpoint, model, requestConfig } = this.getToolsRequestDetails();
+    async getToolsModelTokenLimits(modelOverride?: LlmModel): Promise<ResolvedModelTokenLimits> {
+        // The cache key contains endpoint and model, so a per-command tools model
+        // gets its own cache entry without extra bookkeeping.
+        const overrideDetails = modelOverride ? this.getToolsRequestDetailsFor(modelOverride) : undefined;
+        const { endpoint, model, requestConfig } = overrideDetails
+            ? {
+                endpoint: overrideDetails.endpoint,
+                model: overrideDetails.model ?? this.app.configuration.ai_model,
+                requestConfig: overrideDetails.requestConfig ?? this.app.configuration.axiosRequestConfigTools,
+            }
+            : this.getToolsRequestDetails();
         const cacheKey = [
             endpoint,
             model,
@@ -1042,9 +1082,15 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         onDelta?: (delta: string) => void,
         abortSignal?: AbortSignal,
         imagePath = "",
-        iterationsCount = 0
+        iterationsCount = 0,
+        overrides?: AgentRequestOverrides
     ): Promise<LlamaToolsResponse | undefined> => {
-        const { endpoint, model, requestConfig } = this.getToolsRequestDetails();
+        // A per-command tools model replaces the selected one for the whole
+        // request; without an override the default details are used unchanged.
+        const baseDetails = overrides?.model
+            ? this.resolveRequestDetails(this.getToolsRequestDetailsFor(overrides.model))
+            : this.getToolsRequestDetails();
+        const { endpoint, model, requestConfig } = baseDetails;
         const trace: RequestTraceContext = this.createRequestTrace(isSummarization ? 'agent-summary' : 'agent')
         let uri = `${Utils.trimTrailingSlash(endpoint)}/${this.app.configuration.ai_api_version}/chat/completions`;
         let request: any;
@@ -1067,7 +1113,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
 
         // Streaming branch for tools/agent calls
-        request = this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint);
+        request = this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint, overrides?.tools);
         try {
             const streamResponse = await axios.post<any>(
                 uri,
@@ -1091,35 +1137,42 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     message.content = fullContent || null;
                     if (toolCalls.length > 0) message.tool_calls = toolCalls;
 
-                    // Extract total_tokens from usage and set in llamaAgent
+                    // Extract total_tokens from usage and set in llamaAgent.
+                    // Background sessions must not book their tokens on the chat
+                    // the user is looking at (wrong chat, wrong price table).
+                    const trackChatTokens = overrides?.trackChatTokens !== false;
                     let requestTokens = responseData.usage?.total_tokens;
                     if (typeof requestTokens === 'number') {
-                        this.app.llamaAgent.setLastReqTokens(requestTokens);
-                        this.app.chatService.updateChatTokens(
-                            this.app.getChat(), 
-                            requestTokens, 
-                            responseData.usage?.prompt_tokens,
-                            responseData.usage?.completion_tokens,
-                            responseData.usage?.prompt_tokens_details?.cached_tokens, 
-                            responseData.usage?.cost??responseData.usage?.cost_usd
-                        );
-                        this.app.llamaWebviewProvider.updateRequestsInfoInView()
+                        if (trackChatTokens) {
+                            this.app.llamaAgent.setLastReqTokens(requestTokens);
+                            this.app.chatService.updateChatTokens(
+                                this.app.getChat(), 
+                                requestTokens, 
+                                responseData.usage?.prompt_tokens,
+                                responseData.usage?.completion_tokens,
+                                responseData.usage?.prompt_tokens_details?.cached_tokens, 
+                                responseData.usage?.cost??responseData.usage?.cost_usd
+                            );
+                            this.app.llamaWebviewProvider.updateRequestsInfoInView()
+                        }
                     } else if (responseData.timings 
                         && typeof responseData.timings.predicted_n === 'number'
                         && typeof responseData.timings.prompt_n === 'number'
                         && typeof responseData.timings.cache_n === 'number'
                     ) {
                         requestTokens = responseData.timings.predicted_n + responseData.timings.prompt_n + responseData.timings.cache_n;
-                        this.app.llamaAgent.setLastReqTokens(requestTokens);
-                        this.app.chatService.updateChatTokens(
-                            this.app.getChat(), 
-                            requestTokens,
-                            responseData.timings.prompt_n + responseData.timings.cache_n,
-                            responseData.timings.predicted_n,
-                            responseData.timings.cache_n,
-                            0
-                        );
-                        this.app.llamaWebviewProvider.updateRequestsInfoInView()
+                        if (trackChatTokens) {
+                            this.app.llamaAgent.setLastReqTokens(requestTokens);
+                            this.app.chatService.updateChatTokens(
+                                this.app.getChat(), 
+                                requestTokens,
+                                responseData.timings.prompt_n + responseData.timings.cache_n,
+                                responseData.timings.predicted_n,
+                                responseData.timings.cache_n,
+                                0
+                            );
+                            this.app.llamaWebviewProvider.updateRequestsInfoInView()
+                        }
                     }
 
                     resolve({

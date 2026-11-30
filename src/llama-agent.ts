@@ -6,11 +6,17 @@ import { Utils } from "./utils"
 import { Chat } from "./types"
 import { Plugin } from './plugin';
 import * as fs from 'fs';
+import * as os from 'os';
 import { AGENT_COMMAND, HooksEvents, PREDEFINED_LISTS_KEYS, SUPPORTED_IMG_FILE_EXTS, TOOLS_DESC, UI_TEXT_KEYS } from "./constants";
 import path from "path";
 import { DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS, resolveBoundedMaxOutputTokens } from './language-model-token-limits';
 import { PREDEFINED_LISTS } from "./lists";
 import { isAxiosError } from "axios";
+import { describeAgentCommandProfile, ResolvedAgentCommandProfile } from './services/agent-command-profile';
+import { resolveToolRoute } from './services/tool-routing';
+import { buildPromptVariables, resolvePromptVariables } from './services/prompt-variables';
+import type { AgentRequestOverrides } from './llama-server';
+import type { RequestDetailsOverride } from './llama-server';
 
 interface Frontmatter {
   [key: string]: any;
@@ -209,6 +215,12 @@ export interface AgentSession {
     logDestination: LogDestination;       // Session-specific log destination
     options: AgentSessionOptions;         // Session options
     defaultAgent?: Agent;                 // Agent used when the session started
+    // Per-command execution profile. Undefined for plain prompts (selected
+    // model / agent / tools).
+    profile?: ResolvedAgentCommandProfile;
+    // Exact tool names for this session (undefined = the enabled tools). Also
+    // gates the VS Code language-model tools.
+    toolSelection?: string[];
 }
 
 // Escapes the characters that would end a markdown link text early, so a file
@@ -378,12 +390,77 @@ export class LlamaAgent {
         let result = prompt;
         for (let i = matches.length - 1; i >= 0; i--) {
             const match = matches[i];
-            if (match.index){
+            if (match.index !== undefined){
                 result = result.substring(0, match.index) + replacements[i] + result.substring(match.index + match[0].length);
             }
         }
 
         return result;
+    };
+
+    /**
+     * Values of the `{{variable}}` placeholders of the agent prompt. Collected
+     * once per user message: `now` is captured here so `{{today}}` and
+     * `{{now}}` inside one prompt always describe the same instant.
+     * Every lookup is guarded - a missing git extension or an unreadable
+     * storage folder must degrade to an empty value, never break the run.
+     */
+    private async buildPromptVariableValues(
+        session?: AgentSession,
+        agentCommand?: string
+    ): Promise<Map<string, string>> {
+        let gitBranch = "";
+        try {
+            gitBranch = await this.app.git.getCurrentBranch();
+        } catch (error) {
+            console.error("Failed to read the git branch for the prompt variables:", error);
+        }
+        let userName = "";
+        let homeFolder = "";
+        try {
+            userName = os.userInfo().username;
+            homeFolder = os.homedir();
+        } catch (error) {
+            console.error("Failed to read the OS user info for the prompt variables:", error);
+        }
+        const storageUri = this.app.extensionContext?.storageUri?.fsPath;
+        return buildPromptVariables({
+            now: new Date(),
+            workspaceFolder: Utils.getWorkspaceFolder(),
+            platform: process.platform,
+            language: this.app.configuration.language,
+            gitBranch,
+            agentCommand: agentCommand ?? "",
+            sessionId: session?.sessionId ?? "",
+            autoMemoryFolder: this.app.configuration.auto_memory_enabled && storageUri
+                ? path.join(storageUri, "auto_memory")
+                : "",
+            userName,
+            homeFolder
+        });
+    }
+
+    /**
+     * Replaces the `{{variable}}` placeholders of a prompt/query. Returns the
+     * text unchanged when the feature is disabled in the settings, so callers
+     * never need to check the setting themselves.
+     */
+    public applyPromptVariables = async (
+        text: string,
+        session?: AgentSession,
+        agentCommand?: string
+    ): Promise<string> => {
+        if (!text || !this.app.configuration.prompt_variables_enabled) return text;
+        if (text.indexOf('{{') < 0) return text;             // fast path: nothing to do
+        const result = resolvePromptVariables(text, await this.buildPromptVariableValues(session, agentCommand));
+        if (result.replaced.length > 0 || result.unknown.length > 0) {
+            this.app.logger.addEventLog(
+                'AGENT',
+                'PROMPT_VARIABLES',
+                `replaced=${result.replaced.join('|') || 'none'} | unknown=${result.unknown.join('|') || 'none'}`
+            );
+        }
+        return result.text;
     };
 
     resetMessages = () => {
@@ -401,10 +478,17 @@ export class LlamaAgent {
      * Build the system prompt for agent sessions. It contains the agent
      * instructions, subagents description, workspace folder, md-files context
      * and the auto memory context.
+     *
+     * `agent` overrides the globally selected agent: an agent command may pin
+     * its own agent, and the session must run with it.
      */
-    public buildSystemPrompt(): string {
+    public buildSystemPrompt(agent?: Agent): string {
         let systemPromt = this.app.prompts.TOOLS_SYSTEM_PROMPT_ACTION;
-        if (this.app.isAgentSelected()) systemPromt = this.app.getAgent().systemInstruction.join("\n")
+        if (agent && Array.isArray(agent.systemInstruction) && agent.systemInstruction.length > 0) {
+            systemPromt = agent.systemInstruction.join("\n")
+        } else if (this.app.isAgentSelected()) {
+            systemPromt = this.app.getAgent().systemInstruction.join("\n")
+        }
         if (this.app.configuration.tool_delegate_task_enabled) {
             let agentPromtPrefix = "  \n\n " + this.app.prompts.SUBAGENTS_DESCRIPTION;
             agentPromtPrefix += "  \n\n Subagents:";
@@ -567,11 +651,15 @@ export class LlamaAgent {
      * take it, so the UI can hand the text back to the composer instead of
      * dropping it.
      */
-    setInSessionText = (inSessionText: string): boolean => {
-        const text = inSessionText.trim();
+    setInSessionText = async (inSessionText: string): Promise<boolean> => {
+        let text = inSessionText.trim();
         if (!text) return false;
         const session = this.getForegroundSession();
         if (!session) return false;
+        // `{{variables}}` must resolve for a queued text exactly like for a fresh
+        // prompt; resolving here (not in deliverInSessionTextsForSession) keeps
+        // the chat echo and the model message identical.
+        text = await this.applyPromptVariables(text, session);
 
         const logDestination = session.logDestination;
         // Echo the text straight into the log: the chat is where the user looked
@@ -787,13 +875,24 @@ export class LlamaAgent {
         // Background sessions always start fresh and stay isolated from the
         // foreground chat so they can run in parallel without side effects.
         const isBackgroundSession = resolvedOptions.background;
-        let sessionMessages: ChatMessage[] = [{ role: "system", content: this.buildSystemPrompt() }];
+        // The per-command execution profile is resolved once per session and
+        // then used by the system prompt, the token counting and every request.
+        const profile = agentCommand
+            ? this.app.agentCommandService.resolveAgentCommandProfile(agentCommand)
+            : undefined;
+        let sessionMessages: ChatMessage[] = [{ role: "system", content: this.buildSystemPrompt(profile?.agent) }];
         let sessionLogText = "";
         let sessionLastReqTokens = 0;
         if (!isBackgroundSession && this.messages.length > 0) {
             sessionMessages = [...this.messages];
             sessionLogText = this.logText;
             sessionLastReqTokens = this.lastReqTokens;
+        }
+        // A pinned agent must apply even when the run continues the loaded
+        // conversation: the reused history starts with the system prompt of the
+        // previously selected agent, so it is replaced with the command's one.
+        if (!isBackgroundSession && profile?.agent && sessionMessages[0]?.role === "system") {
+            sessionMessages[0] = { role: "system", content: this.buildSystemPrompt(profile.agent) };
         }
         
         // Create per-session state
@@ -826,7 +925,10 @@ export class LlamaAgent {
             confirmationState: "",
             logDestination,
             options: resolvedOptions,
-            defaultAgent: this.app.isAgentSelected() ? this.app.getAgent() : undefined
+            defaultAgent: profile?.agent ?? (this.app.isAgentSelected() ? this.app.getAgent() : undefined),
+            profile,
+            // `undefined` = the globally enabled tools, `[]` = explicitly no tools.
+            toolSelection: profile?.tools
         };
         
         // Remove a todo file left behind by an interrupted run before the new
@@ -892,10 +994,28 @@ export class LlamaAgent {
             }                                        
         }
 
+        // The user prompt is substituted exactly once here: after the hook had
+        // its chance to rewrite the query, and BEFORE the query is echoed into
+        // the chat log below so the log shows exactly what was sent.
+        // Never per tool-loop iteration (the stored message must stay identical).
+        session.originalQuery = await this.applyPromptVariables(
+            session.originalQuery,
+            session,
+            agentCommand
+        );
+
         let finishReason: string | undefined = "tool_calls";
         session.logDestination.append("***" + session.originalQuery.split(/\r?\n/).join("  \n") + "***" + "\n\n");
+        // A per-command profile is echoed to the log so a scheduled / background
+        // run can be audited afterwards (which model, agent and tools were used).
+        if (session.profile) {
+            session.logDestination.append(describeAgentCommandProfile(session.profile) + "  \n");
+            for (const warning of session.profile.warnings ?? []) {
+                session.logDestination.append("Warning: " + warning + "  \n");
+            }
+        }
         
-        const agentCommandResult = await this.resolveAgentCommand(agentCommand, session.options.background);
+        const agentCommandResult = await this.resolveAgentCommand(agentCommand, session.options.background, session);
         if (agentCommandResult.earlyReturn) return agentCommandResult.earlyReturn;
         
         // Update UI state only for non-background sessions
@@ -907,14 +1027,39 @@ export class LlamaAgent {
         // session can also be started without the page having been shown (agent
         // commands, telegram, hooks). Same guarded call, so a model that is
         // already being started is never started twice.
-        const hasToolsModel = await this.app.modelService.selectDefaultToolsModelIfNone();
-        if (!hasToolsModel) {
-            vscode.window.showErrorMessage("Error: Tools model is not selected! Select tools model (or env with tools model) or set and endpoint in setting endpoint_tools if you want to to use Llama Agent View.");
-            if (!session.options.background) {
-                this.setAgentState("AI is stopped", false, session);
+        // A command that pins its own tools model needs no global selection at
+        // all: the request uses the command's endpoint and model directly.
+        if (session.profile?.model) {
+            const commandEndpoint = session.profile.model.endpoint || this.app.configuration.endpoint_tools;
+            if (!commandEndpoint) {
+                const message = "Error: Tools endpoint is not selected for the agent command's tools model!";
+                // A background session must never steal focus (it may run at 3 a.m.).
+                if (session.options.background) {
+                    session.logDestination.append(message + "  \n");
+                } else {
+                    vscode.window.showErrorMessage(message);
+                    this.setAgentState("AI is stopped", false, session);
+                }
+                return "Tools model is not selected";
             }
-            session.logDestination.append("Tools model is not selected");
-            return "Tools model is not selected";
+            // A per-command model is USED, never started: launching it would kill
+            // the tools terminal of the foreground and persist a global selection.
+            if (session.profile.model.localStartCommand) {
+                session.logDestination.append("The tools model of this command is not started automatically - start it manually if the request fails.  \n");
+            }
+        } else {
+            const hasToolsModel = await this.app.modelService.selectDefaultToolsModelIfNone();
+            if (!hasToolsModel) {
+                const message = "Error: Tools model is not selected! Select tools model (or env with tools model) or set and endpoint in setting endpoint_tools if you want to to use Llama Agent View.";
+                if (session.options.background) {
+                    session.logDestination.append(message + "  \n");
+                } else {
+                    vscode.window.showErrorMessage(message);
+                    this.setAgentState("AI is stopped", false, session);
+                }
+                session.logDestination.append("Tools model is not selected");
+                return "Tools model is not selected";
+            }
         }
         
         session.newMessage.content = await this.assembleQuery(session.originalQuery, agentCommandResult.prompt, session);
@@ -979,7 +1124,8 @@ export class LlamaAgent {
                         }, 
                         session.abortController?.signal, 
                         !session.sentContextImages.includes(session.contextImage) ? session.contextImage : "",
-                        session.iterations
+                        session.iterations,
+                        this.buildSessionOverrides(session)
                     );
                     
                     waitingIndicator?.stopWaitingIndicator();
@@ -1146,7 +1292,7 @@ export class LlamaAgent {
     // script that terminates immediately, earlyReturn holds the result.
     // When background is true, no-prompt script results are not pushed to the
     // foreground UI (setAgentState/logInUi) to avoid clobbering the active view.
-    private async resolveAgentCommand(agentCommand?: string, background: boolean = false): Promise<{prompt: string, earlyReturn: string | undefined}> {
+    private async resolveAgentCommand(agentCommand?: string, background: boolean = false, session?: AgentSession): Promise<{prompt: string, earlyReturn: string | undefined}> {
         let agentCommandPrompt  = ""
         if (agentCommand) {
             let commands = this.app.configuration.agent_commands as AgentCommand[];
@@ -1170,6 +1316,10 @@ export class LlamaAgent {
                 let prompt =  commandDetails.prompt.join("\n")
                 if (Utils.isFilePath(prompt))
                     prompt = await fs.promises.readFile(path.join(prompt), 'utf-8')              
+                // Variables are resolved BEFORE the terminal interpolation, so a
+                // command whose OUTPUT happens to contain "{{today}}" is not
+                // rewritten by accident.
+                prompt = await this.applyPromptVariables(prompt, session, agentCommand);
                 if (commandDetails.isScript) {
                     const scriptResult = await this.app.dslInterpreter.execute(prompt)    
                     if (commandDetails.noPrompt) { 
@@ -1179,9 +1329,9 @@ export class LlamaAgent {
                         }
                         return { prompt: "", earlyReturn: scriptResult };
                     } else {
-                        agentCommandPrompt += "\n\n " + scriptResult
+                        agentCommandPrompt += "\n\n " + await this.applyPromptVariables(scriptResult, session, agentCommand)
                     }
-                } else agentCommandPrompt += "\n\n " + await this.preprocessCommandPrompt(commandDetails.prompt.join("\n"))
+                } else agentCommandPrompt += "\n\n " + await this.preprocessCommandPrompt(prompt)
             }
         }
         return { prompt: agentCommandPrompt, earlyReturn: undefined };
@@ -1268,7 +1418,15 @@ export class LlamaAgent {
                                 if (oneToolCall.function.name == "delete_file" && !Utils.isNoUserPermission(commandOutput)) deletedFiles.add(commandDescription);
                             }
                         }
-                        if (this.app.tools.vscodeToolsSelected.has(oneToolCall.function.name)){
+                        // Exactly one executor handles the call: a built-in tool
+                        // must not also go to vscode.lm.invokeTool, or VS Code
+                        // answers "Tool <name> was not contributed".
+                        const legacyRoute = resolveToolRoute({
+                            name: oneToolCall.function.name,
+                            hasBuiltInExecutor: this.app.tools.toolsFunc.has(oneToolCall.function.name),
+                            vscodeToolsSelected: this.app.tools.vscodeToolsSelected
+                        });
+                        if (legacyRoute === 'vscode'){
                             let result = await vscode.lm.invokeTool(oneToolCall.function.name,{input: JSON.parse(oneToolCall.function.arguments), toolInvocationToken: undefined})
                             commandOutput = result.content[0] ? (result.content[0] as vscode.LanguageModelTextPart).value : "";
                         }
@@ -1484,13 +1642,39 @@ export class LlamaAgent {
     }
 
     /**
+     * Per-session request overrides: the command's tools model and tool list,
+     * and whether tokens may be booked on the loaded chat. A background session
+     * must not touch the chat the user is looking at (wrong chat, wrong price
+     * table); its tokens are recorded on its own session/chat entry instead.
+     */
+    private buildSessionOverrides(session: AgentSession): AgentRequestOverrides {
+        return {
+            model: session.profile?.model,
+            tools: session.toolSelection,
+            trackChatTokens: !session.options.background,
+        };
+    }
+
+    /**
+     * Request details used for the exact token counting of a session: the
+     * command's tools model when it has one, otherwise undefined (the default).
+     */
+    private getSessionRequestDetails(session: AgentSession): RequestDetailsOverride | undefined {
+        return session.profile?.model
+            ? this.app.llamaServer.getToolsRequestDetailsFor(session.profile.model)
+            : undefined;
+    }
+
+    /**
      * Summarize messages for a specific session to fit current token budget
      */
     public async summarizeToFitCurrentBudgetForSession(session: AgentSession): Promise<boolean> {
         if (!this.app.configuration.chats_summarize_old_msgs) {
             return false;
         }
-        const tokenLimits = await this.app.llamaServer.getToolsModelTokenLimits();
+        // A per-command tools model has its own context window: use its limits,
+        // not the globally selected model's.
+        const tokenLimits = await this.app.llamaServer.getToolsModelTokenLimits(session.profile?.model);
         const reservedOutputTokens = Math.max(1024, resolveBoundedMaxOutputTokens({
             maxInputTokens: tokenLimits.maxInputTokens,
             maxOutputTokens: tokenLimits.maxOutputTokens,
@@ -1506,11 +1690,11 @@ export class LlamaAgent {
             let newTokens: number | undefined = undefined;
             let promptTokens: number = 0;
             if (!summarizedAny) {
-                newTokens = await this.app.llamaServer.countToolsPromptTokens([session.newMessage], session.contextImage);
+                newTokens = await this.app.llamaServer.countToolsPromptTokens([session.newMessage], session.contextImage, this.getSessionRequestDetails(session));
                 if (newTokens === undefined) newTokens = this.app.llamaServer.estimateToolsRequestTokens(session.newMessage);
                 promptTokens = session.lastReqTokens + newTokens; 
             } else {
-                let tokensAfterSummarize = await this.app.llamaServer.countToolsPromptTokens(session.messages, session.contextImage);
+                let tokensAfterSummarize = await this.app.llamaServer.countToolsPromptTokens(session.messages, session.contextImage, this.getSessionRequestDetails(session));
                 if (tokensAfterSummarize === undefined) tokensAfterSummarize = this.app.llamaServer.estimateToolsRequestTokens(session.messages);
                 promptTokens = tokensAfterSummarize;
                 session.lastReqTokens = tokensAfterSummarize;
@@ -1574,7 +1758,7 @@ export class LlamaAgent {
      * Generate summary using session-specific abort controller
      */
     private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[]): Promise<string> {
-        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal);
+        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", 0, this.buildSessionOverrides(session));
         if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary");
         
         return data?.choices[0]?.message?.content?.trim();
@@ -1591,8 +1775,17 @@ export class LlamaAgent {
                     session.logDestination.append("  \ntool: " + oneToolCall.function.name + "  \n");
                     if (this.app.configuration.tools_log_calls) session.logDestination.append("  \narguments: " + oneToolCall.function.arguments);
                     let commandOutput = "Tool not found";
+                    // Exactly ONE executor handles the call (see services/tool-routing.ts):
+                    // a built-in tool must never be routed to vscode.lm.invokeTool as
+                    // well, or VS Code answers "Tool <name> was not contributed".
+                    const toolRoute = resolveToolRoute({
+                        name: oneToolCall.function.name,
+                        hasBuiltInExecutor: this.app.tools.toolsFunc.has(oneToolCall.function.name),
+                        toolSelection: session.toolSelection,
+                        vscodeToolsSelected: this.app.tools.vscodeToolsSelected
+                    });
                     try {
-                        if (this.app.tools.toolsFunc.has(oneToolCall.function.name)){
+                        if (toolRoute === 'builtin'){
                             const toolFuncDesc = this.app.tools.toolsFuncDesc.get(oneToolCall.function.name);
                             let commandDescription = "";
                             if (toolFuncDesc){
@@ -1639,7 +1832,12 @@ export class LlamaAgent {
                                 if (oneToolCall.function.name == "delete_file" && !Utils.isNoUserPermission(commandOutput)) session.deletedFiles.add(commandDescription);
                             }
                         }
-                        if (this.app.tools.vscodeToolsSelected.has(oneToolCall.function.name)){
+                        // ONLY a VS Code language-model tool may be routed to
+                        // vscode.lm.invokeTool(). A built-in / custom tool with the
+                        // same name was already executed above; invoking it again
+                        // would answer "Tool <name> was not contributed" and the
+                        // catch block would discard the real result.
+                        if (toolRoute === 'vscode'){
                             let result = await vscode.lm.invokeTool(oneToolCall.function.name,{input: JSON.parse(oneToolCall.function.arguments), toolInvocationToken: undefined});
                             commandOutput = result.content[0] ? (result.content[0] as vscode.LanguageModelTextPart).value : "";
                         }

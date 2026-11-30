@@ -496,3 +496,153 @@ suite('Tools searchSource routing', () => {
         assert.ok((await tools.searchSourceDesc(JSON.stringify({ query: 'abc' }))).includes('abc'));
     });
 });
+
+// The tool catalog is built from a single list of `{ enabled, schema }` entries,
+// so a schema can be requested by name without touching any
+// `tool_<name>_enabled` setting. These tests pin that contract: they are the
+// regression net of the buildToolSchemas() refactor (init() output must not
+// change) and of the per-command tool selection.
+suite('Tools catalog and per-command tool selection', () => {
+    // Every tool_<name>_enabled setting exists, so a test can flip one.
+    const allToolSettings = (value: boolean): Record<string, any> => {
+        const settings: Record<string, any> = {};
+        for (const name of [
+            'run_terminal_command', 'search_source', 'read_file', 'list_directory', 'regex_search',
+            'delete_file', 'get_diff', 'edit_file', 'ask_user', 'custom_tool', 'custom_eval_tool',
+            'llama_vscode_help', 'update_todo_list', 'delegate_task', 'create_agent', 'get_errors',
+            'rename_symbol', 'multi_edit_file', 'web_browser', 'search_tools'
+        ]) {
+            settings['tool_' + name + '_enabled'] = value;
+        }
+        return settings;
+    };
+
+    const createApp = (enabled: boolean, customTools: any[] = []) => ({
+        configuration: {
+            ...allToolSettings(enabled),
+            MAX_CHARS_TOOL_RETURN: 10000,
+            tools_custom: customTools
+        },
+        prompts: {
+            TOOL_WEB_BROWSER_DESCRIPTION: 'web browser',
+            TOOL_CUSTOM_TOOL_DESCRIPTION: 'custom tool',
+            TOOL_CUSTOM_EVAL_TOOL_DESCRIPTION: 'custom eval tool',
+            TOOL_LLAMA_VSCODE_HELP_DESCRIPTION: 'help',
+            TOOL_UPDATE_TODO_LIST_DESCRIPTION: 'todo',
+            TOOL_DELEGATE_TASK_DESCRIPTION: 'delegate',
+            TOOL_CREATE_AGENT_DESCRIPTION: 'create agent',
+            TOOL_GET_ERRORS_DESCRIPTION: 'errors',
+            TOOL_RENAME_SYMBOL_DESCRIPTION: 'rename'
+        } as any,
+        // No session: the ambient behaviour must be unchanged.
+        llamaAgent: { getCurrentToolSession: () => undefined }
+    });
+
+    // vscode.lm is not available in the unit-test host; the APIs must cope.
+    const createTools = (app: any) => new Tools(app as unknown as Application);
+
+    test('init() still returns only the enabled tools', () => {
+        const tools = createTools(createApp(false));
+        tools.init();
+        assert.deepStrictEqual(tools.getTools(), [], 'no setting is enabled, so no tool is offered');
+
+        const allEnabled = createTools(createApp(true));
+        allEnabled.init();
+        const names = allEnabled.getTools().map((tool: any) => tool.function.name);
+        assert.ok(names.length > 10, 'the default set must not collapse to a couple of tools');
+        assert.ok(names.includes('read_file'));
+        assert.ok(names.includes('search_tools'));
+    });
+
+    test('a disabled tool is still selectable and can be requested by name', () => {
+        const tools = createTools(createApp(false));
+        tools.init();
+        assert.deepStrictEqual(tools.getTools(), []);
+
+        const schemas = tools.getToolSchemasForSelection(['read_file', 'get_diff']);
+        assert.deepStrictEqual(
+            schemas.map((schema: any) => schema.function.name),
+            ['read_file', 'get_diff'],
+            'the order of the requested names is preserved'
+        );
+        // Requesting a schema must not enable it globally.
+        assert.deepStrictEqual(tools.getTools(), []);
+    });
+
+    test('unknown names are skipped and an empty selection yields no schemas', () => {
+        const tools = createTools(createApp(true));
+        tools.init();
+
+        assert.deepStrictEqual(tools.getToolSchemasForSelection([]), []);
+        assert.deepStrictEqual(tools.getToolSchemasForSelection(['nope', 'read_file']).map((s: any) => s.function.name), ['read_file']);
+        // Undefined / non-array input must not throw.
+        assert.deepStrictEqual(tools.getToolSchemasForSelection(undefined as any), []);
+    });
+
+    test('an explicitly empty selection is honoured (no fallback to the enabled tools)', () => {
+        const tools = createTools(createApp(true));
+        tools.init();
+        assert.ok(tools.getTools().length > 0);
+        assert.deepStrictEqual(tools.getToolSchemasForSelection([]), []);
+    });
+
+    test('getToolDescriptions returns name/description pairs for the given names', () => {
+        const tools = createTools(createApp(false));
+        tools.init();
+
+        const descriptions = tools.getToolDescriptions(['read_file', 'nope', 'list_directory']);
+        assert.strictEqual(descriptions.length, 2);
+        assert.strictEqual(descriptions[0][0], 'read_file');
+        assert.ok(descriptions[0][1].length > 0, 'the description is not empty');
+        assert.strictEqual(descriptions[1][0], 'list_directory');
+        assert.deepStrictEqual(tools.getToolDescriptions([]), []);
+    });
+
+    test('getSelectableToolNames is a superset of the enabled tools', () => {
+        const tools = createTools(createApp(false));
+        tools.init();
+        const selectable = tools.getSelectableToolNames();
+
+        // Disabled built-in tools are offered too - a command may select any.
+        assert.ok(selectable.includes('read_file'));
+        assert.ok(selectable.includes('search_tools'));
+        assert.strictEqual(new Set(selectable).size, selectable.length, 'names are unique');
+
+        const enabled = createTools(createApp(true));
+        enabled.init();
+        for (const name of enabled.getTools().map((tool: any) => tool.function.name)) {
+            assert.ok(enabled.getSelectableToolNames().includes(name), `${name} must be selectable`);
+        }
+    });
+
+    test('a custom tool is selectable even when it is globally disabled', () => {
+        const customTool = {
+            enabled: false,
+            tool: {
+                type: 'function',
+                function: { name: 'my_custom_tool', description: 'a custom tool', parameters: { type: 'object', properties: {} } }
+            }
+        };
+        const tools = createTools(createApp(false, [customTool]));
+        tools.init();
+
+        // Not part of the enabled set...
+        assert.deepStrictEqual(tools.getTools(), []);
+        // ...but selectable, with its schema and description.
+        assert.ok(tools.getSelectableToolNames().includes('my_custom_tool'));
+        assert.deepStrictEqual(
+            tools.getToolSchemasForSelection(['my_custom_tool']).map((schema: any) => schema.function.name),
+            ['my_custom_tool']
+        );
+        assert.strictEqual(tools.getToolDescriptions(['my_custom_tool'])[0][1], 'a custom tool');
+    });
+
+    test('a schema without a name is never offered', () => {
+        const nameless = { enabled: true, tool: { type: 'function', function: { name: '   ' } } };
+        const tools = createTools(createApp(true, [nameless]));
+        tools.init();
+
+        assert.ok(!tools.getSelectableToolNames().some(name => name.trim() === ''));
+        assert.deepStrictEqual(tools.getToolSchemasForSelection(['']), []);
+    });
+});

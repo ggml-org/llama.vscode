@@ -4,9 +4,11 @@ import { vscode } from './types/vscode';
 import { PermissionsModeInfo, parsePermissionsModes } from './utils/permissionsMode';
 import {
   AgentCommandEditDetails,
+  AgentCommandToolChip,
   PeriodParts,
   detailsFromLoadAgentCommandMessage,
   detailsFromPersistedState,
+  normalizeToolsModel,
   periodPartsFromPersistedState,
   periodToParts
 } from './utils/agentCommandEditor';
@@ -100,6 +102,16 @@ const App: React.FC<AppProps> = () => {
     const persisted = initialState.agentCommandPeriodParts;
     return persisted ? periodPartsFromPersistedState(persisted) : periodToParts(initialState.agentCommandEditDetails?.period);
   });
+  // Tool chips of the agent command editor (name + description). Kept here for
+  // the same reason as the form itself: the component unmounts on every view
+  // switch. `undefined` = the command inherits the tools enabled in settings.
+  const [agentCommandTools, setAgentCommandTools] = useState<AgentCommandToolChip[] | undefined>(() => {
+    const persisted = initialState.agentCommandTools as AgentCommandToolChip[] | undefined;
+    if (!Array.isArray(persisted)) return undefined;
+    return persisted
+      .filter((chip: any) => Array.isArray(chip) && chip.length > 0)
+      .map((chip: any) => [String(chip[0]), String(chip[1] ?? "")] as AgentCommandToolChip);
+  });
 
   // Save state to VS Code whenever it changes
   useEffect(() => {
@@ -124,9 +136,10 @@ const App: React.FC<AppProps> = () => {
       // The agent command editor form: persisted so the selected agent command
       // is still shown after a webview reload / panel reload.
       agentCommandEditDetails,
-      agentCommandPeriodParts
+      agentCommandPeriodParts,
+      agentCommandTools
     });
-  }, [displayText, inputText, currentToolsModel, currentChatModel, currentEmbeddingsModel, currentCompletionModel, currentAgentModel, currentAgent, currentEnv, currentState, llamaAppSupported, hasToolsEndpoint, defaultToolsModel, view, permissionsMode, agentCommandEditDetails, agentCommandPeriodParts]);
+  }, [displayText, inputText, currentToolsModel, currentChatModel, currentEmbeddingsModel, currentCompletionModel, currentAgentModel, currentAgent, currentEnv, currentState, llamaAppSupported, hasToolsEndpoint, defaultToolsModel, view, permissionsMode, agentCommandEditDetails, agentCommandPeriodParts, agentCommandTools]);
 
   useEffect(() => {
     // Listen for messages from the extension
@@ -196,6 +209,38 @@ const App: React.FC<AppProps> = () => {
           setAgentCommandEditDetails(details);
           // Sync the Days/Hours/Minutes/Seconds inputs with the loaded period.
           setAgentCommandPeriodParts(periodToParts(details.period));
+          // The extension posts the chips together with the form (one message),
+          // so no second round trip is needed. `undefined` = inherit the tools.
+          if (Array.isArray(message?.toolDescriptions)) {
+            setAgentCommandTools(message.toolDescriptions.map((chip: any) => [String(chip[0]), String(chip[1] ?? "")] as AgentCommandToolChip));
+          } else if (details.tools !== undefined) {
+            // Defensive: a list without descriptions still renders as chips.
+            setAgentCommandTools(details.tools.map((name: string) => [name, ""] as AgentCommandToolChip));
+          } else {
+            setAgentCommandTools(undefined);
+          }
+          break;
+        }
+        case 'updateAgentCommandToolsModel':
+          setAgentCommandEditDetails((prev: AgentCommandEditDetails) => ({
+            ...prev,
+            toolsModel: normalizeToolsModel(message.model)
+          }));
+          break;
+        case 'updateAgentCommandAgent':
+          setAgentCommandEditDetails((prev: AgentCommandEditDetails) => ({
+            ...prev,
+            agent: typeof message.name === 'string' ? message.name : ""
+          }));
+          break;
+        case 'updateAgentCommandTools': {
+          const chips: AgentCommandToolChip[] = (message.files ?? [])
+            .filter((chip: any) => Array.isArray(chip) && chip.length > 0)
+            .map((chip: any) => [String(chip[0]), String(chip[1] ?? "")] as AgentCommandToolChip);
+          setAgentCommandTools(chips);
+          // The chips are authoritative: an empty list is `[]` ("no tools"),
+          // never `undefined` ("inherit").
+          setAgentCommandEditDetails((prev: AgentCommandEditDetails) => ({ ...prev, tools: chips.map((chip) => chip[0]) }));
           break;
         }
         case 'executedTimesReset':
@@ -409,6 +454,8 @@ const App: React.FC<AppProps> = () => {
             setAgentCommandEditDetails={setAgentCommandEditDetails}
             periodParts={agentCommandPeriodParts}
             setPeriodParts={setAgentCommandPeriodParts}
+            agentCommandTools={agentCommandTools}
+            setAgentCommandTools={setAgentCommandTools}
           />
         </div>
       )}
