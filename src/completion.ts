@@ -229,6 +229,7 @@ export class Completion {
 
         // ... and the next lines are repeated
         if (suggestionLines.length > 1
+            && suggestionLines.length <= document.lineCount - position.line
             && (suggestionLines[0].trim() == "" || suggestionLines[0].trim() == lineSuffix.trim())
             && suggestionLines.slice(1).every((value, index) => value === document.lineAt((position.line + 1) + index).text))
             return true;
@@ -245,6 +246,8 @@ export class Completion {
         if (firstNonEmptyDocLine >= document.lineCount) return false;
 
         if (linePrefix + suggestionLines[0] === document.lineAt(firstNonEmptyDocLine).text) {
+            if (suggestionLines.length > document.lineCount - firstNonEmptyDocLine) return false;
+
             // truncate the suggestion if it repeats the next line
             if (suggestionLines.length == 1) return true;
 
