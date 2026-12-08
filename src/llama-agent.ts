@@ -14,6 +14,7 @@ import { PREDEFINED_LISTS } from "./lists";
 import { isAxiosError } from "axios";
 import { describeAgentCommandProfile, ResolvedAgentCommandProfile } from './services/agent-command-profile';
 import { resolveToolRoute } from './services/tool-routing';
+import { TOOL_RESULT_END } from './services/agent-log-format';
 import { buildPromptVariables, resolvePromptVariables } from './services/prompt-variables';
 import type { AgentRequestOverrides } from './llama-server';
 import type { RequestDetailsOverride } from './llama-server';
@@ -80,6 +81,14 @@ export class UiLogDestination implements LogDestination {
         if (deliver || !this.spinnerTimer) this.flushToUi();
     }
     
+    appendToolResult(delta: string): void {
+        if (this.parent.isTelegramBotRequest()) {
+            this.parent.app.telegramBot.sendResponse(delta);
+        }
+        this.parent.logText += delta + TOOL_RESULT_END + "\n";
+        this.flushToUi();
+    }
+
     getContents(): string {
         return this.parent.logText;
     }
@@ -1849,7 +1858,14 @@ export class LlamaAgent {
                         session.logDestination.append("Error during the execution of tool " + oneToolCall.function.name + ": " + error + "\n\n");
                     }
 
-                    if (this.app.configuration.tools_log_calls) session.logDestination.append("result:  \n" + commandOutput + "  \n");
+                    if (this.app.configuration.tools_log_calls) {
+                        const resultLog = "result:  \n" + commandOutput + "  \n";
+                        if (session.logDestination instanceof UiLogDestination) {
+                            session.logDestination.appendToolResult(resultLog);
+                        } else {
+                            session.logDestination.append(resultLog);
+                        }
+                    }
                     session.messages.push({           
                                 "role": "tool",
                                 "tool_call_id": oneToolCall.id,
