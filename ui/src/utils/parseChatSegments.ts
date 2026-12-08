@@ -1,3 +1,5 @@
+import { TOOL_RESULT_END } from '../../../src/services/agent-log-format';
+
 // Chat log parsing for the agent view.
 //
 // The extension builds the log as plain text (see llama-agent.ts):
@@ -14,10 +16,8 @@
 // wherever they appear - otherwise markdown renders them as text of the answer
 // (or as `<br/>` inside its last list item). See pushMarkdown.
 //
-// A tool call has no explicit "finished" marker: the log only keeps growing, so
-// a block is finished once something else follows it (the next iteration, the
-// next tool call, or the answer written after the tool returned). Only a block
-// that is still the tail of the log can be running.
+// New UI logs end a detailed tool result with an explicit marker. Older logs
+// and logs without details still use the next block or notice as a boundary.
 //
 // Splitting that into typed segments lets the UI render user bubbles, markdown,
 // collapsed tool blocks and small bookkeeping notices instead of one blob.
@@ -299,6 +299,14 @@ const splitToolBlocks = (content: string, isLastChunk: boolean): ChatSegment[] =
   };
 
   for (const rawLine of content.split('\n')) {
+    if (rawLine === TOOL_RESULT_END) {
+      // A tool's output may include an unclosed Markdown fence. It cannot
+      // carry that fence state into the next tool call or assistant response.
+      flushTool(true);
+      insideFence = false;
+      continue;
+    }
+
     // Marker-only lines are removed and inline markers stripped, but the line
     // itself is kept so the blank-line based block structure stays intact.
     const line = isWaitingLine(rawLine) ? '' : stripWaitingMarkers(rawLine);
