@@ -51,6 +51,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.description, "Context and pricing not provided");
         assert.strictEqual(item.detail, "deepseek-v4-flash");
     });
+
+    test("registers Straitly without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Straitly], "https://api.straitly.ai");
+    });
       
     test("registers onomeo without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo], "https://onomeo.com");
