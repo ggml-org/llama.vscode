@@ -72,6 +72,21 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
     });
 
+    test("registers Nodecode without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Nodecode], "https://api.nodecode.ai");
+    });
+
+    test("formats a Nodecode catalog row using name, context length, and model ID", () => {
+        const item = formatOpenAiCompModelItem({
+            id: "nodecode-cyber-v1",
+            name: "Cyber v1 (security model)",
+            context_length: 1048576,
+        });
+        assert.strictEqual(item.label, "Cyber v1 (security model)");
+        assert.strictEqual(item.description, "1048576 context");
+        assert.strictEqual(item.detail, "nodecode-cyber-v1");
+    });
+      
     test("registers Impact Relay without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ImpactRelay], "https://api.impact-relay.com");
     });
