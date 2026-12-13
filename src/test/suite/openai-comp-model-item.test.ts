@@ -40,6 +40,10 @@ suite("OpenAI-compatible model picker", () => {
     test("registers LLMTR without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
+
+    test("registers Morse without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Morse], "https://inference.trymorse.ai");
+    });
       
     test("registers TeamoRouter without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.TeamoRouter], "https://api.teamorouter.com");
@@ -50,6 +54,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.label, "deepseek-v4-flash");
         assert.strictEqual(item.description, "Context and pricing not provided");
         assert.strictEqual(item.detail, "deepseek-v4-flash");
+    });
+
+    test("registers Straitly without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Straitly], "https://api.straitly.ai");
     });
       
     test("registers onomeo without a duplicate API version segment", () => {
@@ -77,6 +85,14 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.label, "Cyber v1 (security model)");
         assert.strictEqual(item.description, "1048576 context");
         assert.strictEqual(item.detail, "nodecode-cyber-v1");
+    });
+      
+    test("registers Impact Relay without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ImpactRelay], "https://api.impact-relay.com");
+    });
+      
+    test("registers AtmoRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AtmoRouter], "https://atmorouter.dev");
     });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
@@ -109,6 +125,10 @@ suite("OpenAI-compatible model picker", () => {
     test("does not invent missing prices when only input pricing is available", () => {
         const item = formatOpenAiCompModelItem({ id: "model", pricing: { prompt: 0.000002 } });
         assert.strictEqual(item.description, "$2.00/M input tokens");
+    });
+
+    test("registers Atlara without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
 
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
