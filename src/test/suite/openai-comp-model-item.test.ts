@@ -68,6 +68,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
     });
 
+    test("registers Impact Relay without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ImpactRelay], "https://api.impact-relay.com");
+    });
+      
     test("registers AtmoRouter without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AtmoRouter], "https://atmorouter.dev");
     });
