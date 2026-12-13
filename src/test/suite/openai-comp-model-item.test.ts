@@ -37,6 +37,19 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Requesty], "https://router.requesty.ai");
     });
 
+    test("uses the Lunomi origin once and preserves direct and reasoning model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lunomi];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.lunomi.io/v1/models");
+        for (const id of [
+            "deepseek-v4.1-flash-uncensored", "deepseek-v4.1-flash-uncensored-nothink",
+            "qwen4-35b-a3b-uncensored", "qwen4-35b-a3b-uncensored-nothink",
+        ]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+
     test("registers LLMTR without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
