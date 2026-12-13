@@ -426,11 +426,18 @@ export enum OpenAiProvidersKeys {
   StandardCompute = 'Standard Compute...',
   Requesty = 'Requesty...',
   Lunomi = 'Lunomi...',
-  LLMTR = 'LLMTR...',
+  LLMTR = 'LLMTR...', 
   TeamoRouter = 'TeamoRouter...',
   Onomeo = 'onomeo...',
   Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
+  Airub = 'airub...',
+  Nodecode = 'Nodecode...',
+  Atlara = 'Atlara...',
+  ImpactRelay = 'Impact Relay...',
+  AtmoRouter = 'AtmoRouter...',
+  Morse = 'Morse...',
+  Straitly = 'Straitly...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -451,10 +458,17 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Requesty]: "https://router.requesty.ai",
   [OpenAiProvidersKeys.Lunomi]: "https://api.lunomi.io",
   [OpenAiProvidersKeys.LLMTR]: "https://llmtr.com",
+  [OpenAiProvidersKeys.Morse]: "https://inference.trymorse.ai",
   [OpenAiProvidersKeys.TeamoRouter]: "https://api.teamorouter.com",
+  [OpenAiProvidersKeys.Straitly]: "https://api.straitly.ai",
   [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
   [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
   [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
+  [OpenAiProvidersKeys.Airub]: "https://api.airub.ru",
+  [OpenAiProvidersKeys.Nodecode]: "https://api.nodecode.ai",
+  [OpenAiProvidersKeys.Atlara]: "https://api.atlara.ai",
+  [OpenAiProvidersKeys.ImpactRelay]: "https://api.impact-relay.com",
+  [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
