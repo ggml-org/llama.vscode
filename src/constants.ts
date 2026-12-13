@@ -427,10 +427,10 @@ export enum OpenAiProvidersKeys {
   Requesty = 'Requesty...',
   LLMTR = 'LLMTR...',
   TeamoRouter = 'TeamoRouter...',
-  Straitly = 'Straitly...',
   Onomeo = 'onomeo...',
   Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
+  Straitly = 'Straitly...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
