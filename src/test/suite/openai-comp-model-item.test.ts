@@ -72,6 +72,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
     });
 
+    test("registers airub without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub], "https://api.airub.ru");
+    });
+      
     test("registers Nodecode without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Nodecode], "https://api.nodecode.ai");
     });
