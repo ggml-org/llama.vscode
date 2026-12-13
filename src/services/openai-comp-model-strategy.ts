@@ -17,6 +17,7 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ApiRoute]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Cheapaimodel]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo]);
+        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara]);
     }
 
     add = async (details: ModelTypeDetails): Promise<void> => {
