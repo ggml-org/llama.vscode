@@ -430,6 +430,7 @@ export enum OpenAiProvidersKeys {
   Onomeo = 'onomeo...',
   Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
+  AtmoRouter = 'AtmoRouter...',
   Morse = 'Morse...',
   Custom = 'Custom...'
 }
@@ -455,6 +456,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
   [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
   [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
+  [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
