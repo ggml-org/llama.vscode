@@ -40,6 +40,10 @@ suite("OpenAI-compatible model picker", () => {
     test("registers LLMTR without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
+
+    test("registers Morse without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Morse], "https://inference.trymorse.ai");
+    });
       
     test("registers TeamoRouter without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.TeamoRouter], "https://api.teamorouter.com");
@@ -66,6 +70,10 @@ suite("OpenAI-compatible model picker", () => {
 
     test("registers Impact Relay without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ImpactRelay], "https://api.impact-relay.com");
+    });
+      
+    test("registers AtmoRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AtmoRouter], "https://atmorouter.dev");
     });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {

@@ -425,12 +425,14 @@ export enum OpenAiProvidersKeys {
   UberLLM = 'MartLLM...',
   StandardCompute = 'Standard Compute...',
   Requesty = 'Requesty...',
-  LLMTR = 'LLMTR...',
+  LLMTR = 'LLMTR...',  
   TeamoRouter = 'TeamoRouter...',
   Onomeo = 'onomeo...',
   Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
   ImpactRelay = 'Impact Relay...',
+  AtmoRouter = 'AtmoRouter...',
+  Morse = 'Morse...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -450,11 +452,13 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.StandardCompute]: "https://api.stdcmpt.com",
   [OpenAiProvidersKeys.Requesty]: "https://router.requesty.ai",
   [OpenAiProvidersKeys.LLMTR]: "https://llmtr.com",
+  [OpenAiProvidersKeys.Morse]: "https://inference.trymorse.ai",
   [OpenAiProvidersKeys.TeamoRouter]: "https://api.teamorouter.com",
   [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
   [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
   [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
   [OpenAiProvidersKeys.ImpactRelay]: "https://api.impact-relay.com",
+  [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
