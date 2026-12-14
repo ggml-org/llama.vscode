@@ -1686,23 +1686,29 @@ export class LlamaAgent {
         );
 
         let summarizedAny = false;
+        let previousPromptTokens = Infinity;
         while (true) {
-            let newTokens: number | undefined = undefined;
-            let promptTokens: number = 0;
-            if (!summarizedAny) {
-                newTokens = await this.app.llamaServer.countToolsPromptTokens([session.newMessage], session.contextImage, this.getSessionRequestDetails(session));
-                if (newTokens === undefined) newTokens = this.app.llamaServer.estimateToolsRequestTokens(session.newMessage);
-                promptTokens = session.lastReqTokens + newTokens; 
-            } else {
-                let tokensAfterSummarize = await this.app.llamaServer.countToolsPromptTokens(session.messages, session.contextImage, this.getSessionRequestDetails(session));
-                if (tokensAfterSummarize === undefined) tokensAfterSummarize = this.app.llamaServer.estimateToolsRequestTokens(session.messages);
-                promptTokens = tokensAfterSummarize;
-                session.lastReqTokens = tokensAfterSummarize;
+            // The user message is already in session.messages. Count the whole
+            // live history on every iteration: lastReqTokens is a snapshot from
+            // the start of the run and misses later tool results and reminders.
+            let promptTokens = await this.app.llamaServer.countToolsPromptTokens(
+                session.messages, session.contextImage, this.getSessionRequestDetails(session)
+            );
+            if (promptTokens === undefined) {
+                promptTokens = this.app.llamaServer.estimateToolsRequestTokens(session.messages);
             }
+            session.lastReqTokens = promptTokens;
             
             if (promptTokens <= maxPromptTokens) {
                 return summarizedAny;
             }
+
+            // A large retained message or an unhelpful summary can leave the
+            // prompt over budget. Do not summarize the same tail indefinitely.
+            if (promptTokens >= previousPromptTokens) {
+                return summarizedAny;
+            }
+            previousPromptTokens = promptTokens;
 
             const summarized = await this.summarizeForSession(session);
             if (!summarized) {
