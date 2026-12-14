@@ -481,8 +481,8 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 resolveOnce();
             });
 
-            readable.on('data', (chunk: Buffer) => {
-                processBufferedLines(chunk.toString('utf8'));
+            readable.setEncoding('utf8').on('data', (chunk: string) => {
+                processBufferedLines(chunk);
                 if (settled) {
                     return;
                 }
