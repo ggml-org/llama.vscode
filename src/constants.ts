@@ -438,6 +438,7 @@ export enum OpenAiProvidersKeys {
   AtmoRouter = 'AtmoRouter...',
   Morse = 'Morse...',
   Straitly = 'Straitly...',
+  Bf16 = 'bf16.ai...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -469,6 +470,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Atlara]: "https://api.atlara.ai",
   [OpenAiProvidersKeys.ImpactRelay]: "https://api.impact-relay.com",
   [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
+  [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 

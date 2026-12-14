@@ -112,6 +112,37 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AtmoRouter], "https://atmorouter.dev");
     });
 
+    test("registers bf16.ai without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Bf16], "https://api.bf16.ai");
+    });
+
+    test("formats a bf16.ai catalog row with context length, pricing, and model ID", () => {
+        const item = formatOpenAiCompModelItem({
+            id: "deepseek/deepseek-v4.1-flash-uncensored",
+            name: "DeepSeek V4.1 Flash (Uncensored)",
+            description: "Uncensored DeepSeek V4.1 Flash with 1M context window.",
+            context_length: 1048576,
+            pricing: { prompt: "0.00000026", completion: "0.000001" },
+        });
+        assert.strictEqual(item.label, "DeepSeek V4.1 Flash (Uncensored)");
+        assert.strictEqual(item.description, "1048576 context | $0.26/M input tokens | $1.00/M output tokens");
+        assert.strictEqual(
+            item.detail,
+            "Uncensored DeepSeek V4.1 Flash with 1M context window. | deepseek/deepseek-v4.1-flash-uncensored"
+        );
+    });
+
+    test("formats a bf16.ai smart router row without pricing and preserves the model ID", () => {
+        const item = formatOpenAiCompModelItem({
+            id: "bf16/auto:coding",
+            name: "Smart Router (Highest tool & code adherence)",
+            context_length: 1048576,
+        });
+        assert.strictEqual(item.label, "Smart Router (Highest tool & code adherence)");
+        assert.strictEqual(item.description, "1048576 context");
+        assert.strictEqual(item.detail, "bf16/auto:coding");
+    });
+
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
         const item = formatOpenAiCompModelItem({
             id: "deepseek-ai/DeepSeek-V4.1-Flash", name: "DeepSeek V4.1 Flash", description: "",
