@@ -2,7 +2,7 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
 import { OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
-import { formatOpenAiCompModelItem } from "../../services/openai-comp-model-item";
+import { formatOpenAiCompModelItem, isKunavoChatModel } from "../../services/openai-comp-model-item";
 
 suite("OpenAI-compatible model picker", () => {
     test("registers API Route without a duplicate API version segment", () => {
@@ -31,6 +31,20 @@ suite("OpenAI-compatible model picker", () => {
       
     test("registers Standard Compute without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.StandardCompute], "https://api.stdcmpt.com");
+    });
+
+    test("discovers only Kunavo chat models and preserves the model ID", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.kunavo.com/v1/models");
+        const items = [
+            { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", context_length: 1000000, kunavo: { endpoint: "chat" } },
+            { id: "image-model", kunavo: { endpoint: "image" } },
+            { id: "video-model", kunavo: { endpoint: "video" } },
+            { id: "unknown" },
+        ].filter(isKunavoChatModel).map(formatOpenAiCompModelItem);
+        assert.deepStrictEqual(items, [
+            { label: "Claude Sonnet 4.6", description: "1000000 context", detail: "claude-sonnet-4-6" },
+        ]);
     });
 
     test("registers Requesty without a duplicate API version segment", () => {

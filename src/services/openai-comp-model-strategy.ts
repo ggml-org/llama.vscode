@@ -4,9 +4,9 @@ import { Application } from "../application";
 import { IAddStrategy, LlmModel, ModelTypeDetails } from "../types";
 import { Utils } from "../utils";
 import * as axios from "axios";
-import { OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
+import { ModelType, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
 import { ServiceUtils } from "./service-utils";
-import { formatOpenAiCompModelItem, OpenAiCompModel } from "./openai-comp-model-item";
+import { formatOpenAiCompModelItem, isKunavoChatModel, OpenAiCompModel } from "./openai-comp-model-item";
 
 export class OpenAiCompModelStrategy implements IAddStrategy {
     private app: Application;
@@ -16,6 +16,7 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
         this.app = app;
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ApiRoute]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Cheapaimodel]);
+        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lunomi]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub]);
@@ -26,6 +27,7 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
         const modelType = SETTING_TO_MODEL_TYPE[details.modelsListSettingName];
         const openAiCompProviders: QuickPickItem[] = [];
         for (const [key, value] of Object.entries(OPENAI_COMP_PROVIDERS)) {
+                if (key === OpenAiProvidersKeys.Kunavo && modelType !== ModelType.Chat) continue;
                 openAiCompProviders.push({
                     label: key,
                     description: value
@@ -110,14 +112,13 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
                 let result = await vscode.window.showInputBox({
                     placeHolder: 'Enter your api key for ' + endpoint,
                     prompt: 'your api key for ' + endpoint,
+                    password: true,
                     value: ''
                 });
-                apiKey = result ? result.trim() : '';
-                apiKey = result ? result.trim() : '';
-                if (apiKey) {
-                    this.app.persistence.setApiKey(endpoint ?? "", apiKey);
-                    vscode.window.showInformationMessage("Your API key for " + endpoint + " was saved.")
-                }
+                apiKey = result?.trim();
+                if (!apiKey) return [];
+                this.app.persistence.setApiKey(endpoint, apiKey);
+                vscode.window.showInformationMessage("Your API key for " + endpoint + " was saved.")
             }
             if (apiKey) {
                 requestConfig = {
@@ -140,6 +141,10 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
 
             if (result && result.data && result.data.models) modelsList = result.data.models;
             else if (result && result.data && result.data.data) modelsList = result.data.data;
+
+            if (endpoint === OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]) {
+                return modelsList.filter(isKunavoChatModel);
+            }
 
             if (modelsList.length > 0) {
                 for (let mdl of modelsList) {
