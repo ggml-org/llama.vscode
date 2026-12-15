@@ -244,6 +244,24 @@ const escapeMarkdownLinkText = (text: string): string =>
 const escapeMarkdownLinkTitle = (text: string): string =>
     text.replace(/\r?\n/g, ' ').replace(/[\\"]/g, (match) => '\\' + match);
 
+export function splitHistoryForSummary(
+    messages: ChatMessage[],
+    keep: number,
+    systemCount: number
+): { oldMessages: ChatMessage[]; recentMessages: ChatMessage[] } {
+    if (keep <= 0) {
+        return { oldMessages: [], recentMessages: messages.slice(systemCount) };
+    }
+    let splitIndex = Math.max(systemCount, messages.length - keep);
+    while (splitIndex > systemCount && splitIndex < messages.length && messages[splitIndex].role === 'tool') {
+        splitIndex--;
+    }
+    return {
+        oldMessages: messages.slice(systemCount, splitIndex),
+        recentMessages: messages.slice(splitIndex),
+    };
+}
+
 export class LlamaAgent {
     public app: Application
     private lastStopRequestTime = Date.now();
@@ -762,12 +780,12 @@ export class LlamaAgent {
             return false; // Not enough messages to summarize
         }
 
-        // Preserve system messages and recent messages
+        // Preserve system messages and recent messages without splitting a tool-call step
         const systemMessages = this.messages.filter(m => m.role === 'system');
-        const recentMessages = this.messages.slice(-this.app.configuration.chats_msgs_keep);
-        const oldMessages = this.messages.slice(
-            systemMessages.length, 
-            -this.app.configuration.chats_msgs_keep
+        const { oldMessages, recentMessages } = splitHistoryForSummary(
+            this.messages,
+            this.app.configuration.chats_msgs_keep,
+            systemMessages.length
         );
 
         if (oldMessages.length === 0) {
@@ -1736,12 +1754,12 @@ export class LlamaAgent {
             return false;
         }
 
-        // Preserve system messages and recent messages
+        // Preserve system messages and recent messages without splitting a tool-call step
         const systemMessages = session.messages.filter(m => m.role === 'system');
-        const recentMessages = session.messages.slice(-this.app.configuration.chats_msgs_keep);
-        const oldMessages = session.messages.slice(
-            systemMessages.length, 
-            -this.app.configuration.chats_msgs_keep
+        const { oldMessages, recentMessages } = splitHistoryForSummary(
+            session.messages,
+            this.app.configuration.chats_msgs_keep,
+            systemMessages.length
         );
 
         if (oldMessages.length === 0) {
