@@ -331,6 +331,13 @@ Settings:
 <img width="580" height="779" alt="image" src="https://github.com/user-attachments/assets/bb29e0c8-85b4-4e7a-a3d9-f2d9a1679d3d" />
 
 
+## Version 0.0.81 is released (14.12.2026)
+### What is new
+- fix: guard FIM repetition checks at end of file ([#277](https://github.com/ggml-org/llama.vscode/issues/277)) (Alex Castillo González)
+- Fix agent compaction budgeting during tool iterations ([#281](https://github.com/ggml-org/llama.vscode/issues/281)) (abewickham)
+- Keep the final answer out of tool logs ([#282](https://github.com/ggml-org/llama.vscode/issues/282)) (Gotinha)
+- OpenAI compatible providers added - bf16, Lunomi, airub, Nodecode, Atlara, Straitly, Impact Relay, AtmoRouter, Morse 
+
 ## Version 0.0.80 is released (30.11.2026)
 - Agent command editor extended with a configuration for model, agent, and tools.
 - Prompts and queries may contain `{{variable}}` placeholders which are replaced before the prompt is sent: `{{today}}` (current date, `YYYY-MM-DD`), `{{now}}` (date and time), `{{time}}`, `{{weekday}}`, `{{iso_datetime}}` (UTC), `{{unix_time}}`, `{{year}}`, `{{month}}`, `{{day}}`, `{{workspace_folder}}`, `{{workspace_name}}`, `{{git_branch}}`, `{{platform}}`, `{{language}}`, `{{agent_command}}`, `{{session_id}}`, `{{auto_memory_folder}}`, `{{user}}`, `{{home_folder}}`. Dates are local time; use `{{iso_datetime}}` when a machine parses the value. Unknown names are left as they are, `\{{` escapes a placeholder. Disable with setting `prompt_variables_enabled`.
