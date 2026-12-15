@@ -1192,8 +1192,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     });
                 }
 
-                readable.on('data', (chunk: Buffer) => {
-                    buffer += chunk.toString('utf8');
+                readable.setEncoding('utf8').on('data', (chunk: string) => {
+                    buffer += chunk;
                     const lines = buffer.split(/\r?\n/);
                     buffer = lines.pop() || "";
                     for (const line of lines) {
