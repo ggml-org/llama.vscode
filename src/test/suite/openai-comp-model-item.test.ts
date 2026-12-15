@@ -143,6 +143,21 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.detail, "bf16/auto:coding");
     });
 
+    test("registers Infer without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer];
+        assert.strictEqual(endpoint, "https://infer.flow7.org");
+        assert.strictEqual(endpoint + "/v1/models", "https://infer.flow7.org/v1/models");
+    });
+
+    test("keeps an Infer model ID with its route suffix", () => {
+        const id = "infer/claude-sonnet-5-5:low-cost";
+        const item = formatOpenAiCompModelItem({ id });
+        assert.strictEqual(item.label, id);
+        assert.strictEqual(item.description, "Context and pricing not provided");
+        assert.strictEqual(item.detail, id);
+        assert.strictEqual(item.detail?.split("|").slice(-1)[0]?.trim(), id);
+    });
+
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
         const item = formatOpenAiCompModelItem({
             id: "deepseek-ai/DeepSeek-V4.1-Flash", name: "DeepSeek V4.1 Flash", description: "",
