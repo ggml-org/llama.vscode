@@ -4,17 +4,11 @@ export interface OpenAiCompModel {
     id: string;
     name?: string | null;
     description?: string | null;
-    kunavo?: { endpoint?: string | null } | null;
     context_length?: number | string | null;
     pricing?: {
         prompt?: number | string | null;
         completion?: number | string | null;
     } | null;
-}
-
-// Kunavo lists chat and media models together in /v1/models.
-export function isKunavoChatModel(model: OpenAiCompModel): boolean {
-    return model.kunavo?.endpoint === "chat";
 }
 
 function pricePerMillion(value: number | string | null | undefined): string | undefined {
