@@ -5,6 +5,7 @@ import { LlmModel, LlamaChatResponse, LlamaResponse, ChatMessage } from "./types
 import { Utils } from "./utils";
 import * as cp from 'child_process';
 import * as fs from 'fs';
+import { StringDecoder } from 'string_decoder';
 import { ModelType, PERSISTENCE_KEYS, SUPPORTED_IMG_FILE_EXTS } from "./constants";
 import {
     addToStreamCapture,
@@ -1192,67 +1193,92 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     });
                 }
 
-                readable.setEncoding('utf8').on('data', (chunk: string) => {
-                    buffer += chunk;
+                // The HTTP stream can split a multi-byte UTF-8 character across
+                // two buffers; decoding each buffer separately would replace it
+                // with U+FFFD before the SSE line is parsed (it happens inside
+                // tool arguments too, like café/世界.txt). The decoder holds the
+                // incomplete trailing bytes until the rest of the character
+                // arrives. This is done here on purpose instead of calling
+                // stream.setEncoding('utf8'): switching the stream's own encoding
+                // made the response pipeline emit an error on every agent request
+                // ("Stream error during generation").
+                const utf8 = new StringDecoder('utf8');
+
+                // Returns true when the stream is done and listeners were removed.
+                const handleSseLine = (line: string): boolean => {
+                    const trimmed = line.trim();
+                    if (!trimmed) return false;
+                    if (!trimmed.startsWith('data:')) return false;
+                    const payload = trimmed.slice(5).trim();
+                    if (payload === '[DONE]') {
+                        finalize();
+                        readable.removeAllListeners();
+                        return true;
+                    }
+                    try {
+                        const json = JSON.parse(payload);
+                        if (json.usage) responseData.usage = json.usage;
+                        if (json.timings) responseData.timings = json.timings;
+                        const choice = json.choices && json.choices[0] ? json.choices[0] : undefined;
+                        if (!choice) return false;
+
+                        if (typeof json.truncated === 'boolean') responseData.truncated = json.truncated;
+                        if (typeof json.tokens_cached === 'number') responseData.tokens_cached = json.tokens_cached;
+                        if (json.timings) responseData.timings = json.timings;
+                        if (json.generation_settings) responseData.generation_settings = json.generation_settings;
+                        if (json.usage) {
+                            responseData.usage = json.usage;
+                        }
+
+                        // Finish reason may appear on a later chunk
+                        if (choice.finish_reason) finishReason = choice.finish_reason;
+
+                        const delta = choice.delta || choice.message || {};
+                        if (delta.role && !message.role) message.role = delta.role;
+
+                        if (typeof delta.content === 'string') {
+                            fullContent += delta.content;
+                            if (onDelta) onDelta(delta.content);
+                        }
+
+                        if (Array.isArray(delta.tool_calls)) {
+                            for (const tc of delta.tool_calls) {
+                                const idx = typeof tc.index === 'number' ? tc.index : 0;
+                                if (!toolCalls[idx]) {
+                                    toolCalls[idx] = { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
+                                }
+                                const tgt = toolCalls[idx];
+                                if (tc.id) tgt.id = tc.id;
+                                if (tc.function) {
+                                    if (tc.function.name) tgt.function.name = tc.function.name;
+                                    if (tc.function.arguments) tgt.function.arguments = (tgt.function.arguments || '') + tc.function.arguments;
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        // Ignore malformed chunks
+                    }
+                    return false;
+                };
+
+                readable.on('data', (chunk: Buffer | string) => {
+                    buffer += typeof chunk === 'string' ? chunk : utf8.write(chunk);
                     const lines = buffer.split(/\r?\n/);
                     buffer = lines.pop() || "";
                     for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed) continue;
-                        if (!trimmed.startsWith('data:')) continue;
-                        const payload = trimmed.slice(5).trim();
-                        if (payload === '[DONE]') {
-                            finalize();
-                            readable.removeAllListeners();
-                            return;
-                        }
-                        try {
-                            const json = JSON.parse(payload);
-                            if (json.usage) responseData.usage = json.usage;
-                            if (json.timings) responseData.timings = json.timings;
-                            const choice = json.choices && json.choices[0] ? json.choices[0] : undefined;
-                            if (!choice) continue;
-
-                            if (typeof json.truncated === 'boolean') responseData.truncated = json.truncated;
-                            if (typeof json.tokens_cached === 'number') responseData.tokens_cached = json.tokens_cached;
-                            if (json.timings) responseData.timings = json.timings;
-                            if (json.generation_settings) responseData.generation_settings = json.generation_settings;
-                            if (json.usage) {
-                                responseData.usage = json.usage;
-                            }
-
-                            // Finish reason may appear on a later chunk
-                            if (choice.finish_reason) finishReason = choice.finish_reason;
-
-                            const delta = choice.delta || choice.message || {};
-                            if (delta.role && !message.role) message.role = delta.role;
-
-                            if (typeof delta.content === 'string') {
-                                fullContent += delta.content;
-                                if (onDelta) onDelta(delta.content);
-                            }
-
-                            if (Array.isArray(delta.tool_calls)) {
-                                for (const tc of delta.tool_calls) {
-                                    const idx = typeof tc.index === 'number' ? tc.index : 0;
-                                    if (!toolCalls[idx]) {
-                                        toolCalls[idx] = { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
-                                    }
-                                    const tgt = toolCalls[idx];
-                                    if (tc.id) tgt.id = tc.id;
-                                    if (tc.function) {
-                                        if (tc.function.name) tgt.function.name = tc.function.name;
-                                        if (tc.function.arguments) tgt.function.arguments = (tgt.function.arguments || '') + tc.function.arguments;
-                                    }
-                                }
-                            }
-                        } catch (e) {
-                            // Ignore malformed chunks
-                        }
+                        if (handleSseLine(line)) return;
                     }
                 });
 
                 readable.on('end', () => {
+                    // Flush whatever the decoder still holds and process the last
+                    // line, which has no trailing newline.
+                    buffer += utf8.end();
+                    const lines = buffer.split(/\r?\n/);
+                    buffer = "";
+                    for (const line of lines) {
+                        if (handleSseLine(line)) return;
+                    }
                     if (!finishReason) finishReason = 'stop';
                     finalize();
                 });
