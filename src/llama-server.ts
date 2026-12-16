@@ -5,6 +5,7 @@ import { LlmModel, LlamaChatResponse, LlamaResponse, ChatMessage } from "./types
 import { Utils } from "./utils";
 import * as cp from 'child_process';
 import * as fs from 'fs';
+import type { Readable } from 'stream';
 import { StringDecoder } from 'string_decoder';
 import { ModelType, PERSISTENCE_KEYS, SUPPORTED_IMG_FILE_EXTS } from "./constants";
 import {
@@ -1126,7 +1127,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
             this.app.tools.clearToolSearch();
 
             return await new Promise<LlamaToolsResponse | undefined>((resolve) => {
-                const readable = streamResponse.data as NodeJS.ReadableStream;
+                const readable = streamResponse.data as Readable;
                 let buffer = "";
                 let fullContent = "";
                 let finishReason: string | undefined = undefined;
@@ -1219,7 +1220,20 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                         const json = JSON.parse(payload);
                         if (json.usage) responseData.usage = json.usage;
                         if (json.timings) responseData.timings = json.timings;
-                        const choice = json.choices && json.choices[0] ? json.choices[0] : undefined;
+                        const choice = json.choices?.[0];
+                        // A provider can fail after sending HTTP 200. Don't finalize
+                        // a partial response (including incomplete tool calls).
+                        const streamError = json.error || choice?.error;
+                        if (streamError) {
+                            const error = typeof streamError.message === 'string'
+                                ? streamError : { message: String(streamError) };
+                            this.logApiError('TOOLS_STREAM', 'POST', uri, new Error(error.message), `model=${model || 'none'}`, trace);
+                            resolve(this.createErrorResponse(error));
+                            readable.removeAllListeners('data');
+                            readable.removeAllListeners('end');
+                            readable.destroy();
+                            return true;
+                        }
                         if (!choice) return false;
 
                         if (typeof json.truncated === 'boolean') responseData.truncated = json.truncated;

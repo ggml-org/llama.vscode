@@ -278,6 +278,32 @@ suite('LlamaChatModelProvider Test Suite', () => {
 		assert.strictEqual(result?.choices[0].message.tool_calls?.[0].function.arguments, args);
 	});
 
+	test('returns provider errors from agent streams instead of partial tool calls', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		const error = { message: 'Context exceeded', n_prompt_tokens: 4097, n_ctx: 4096 };
+		const delta = { tool_calls: [{ index: 0, id: 'id', function: { name: 'read', arguments: '{' } }] };
+		for (const payload of [{ error }, { choices: [{ finish_reason: 'error', error }] }]) {
+			axios.post = (async () => ({
+				data: streamByByte('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n' +
+					'data: ' + JSON.stringify(payload) + '\n\n' +
+					'data: {"choices":[{"delta":{"content":"late"}}]}\n\ndata: [DONE]\n\n'),
+			})) as typeof axios.post;
+
+			const deltas: string[] = [];
+			const result = await server.getAgentCompletion([], false, text => deltas.push(text));
+			assert.deepStrictEqual(deltas, []);
+			assert.deepStrictEqual(result?.error, error);
+			assert.strictEqual(result?.choices[0].finish_reason, 'error');
+			assert.strictEqual(result?.choices[0].message.tool_calls, undefined);
+		}
+	});
+
 	test('logs per-turn usage from a usage-only final SSE chunk', async () => {
 		(axios as typeof axios & { get: typeof axios.get }).get = (async (url: string) => {
 			if (url.endsWith('/v1/models')) {
