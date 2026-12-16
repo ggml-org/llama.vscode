@@ -194,6 +194,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
 
+    test("registers Hopscotch without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch], "https://api.hopscotchlabs.ai");
+    });
+
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
         const item = formatOpenAiCompModelItem({
             id: "vendor/model", name: "", context_length: -1,
