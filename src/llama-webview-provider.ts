@@ -74,6 +74,7 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
                     ["installLlamacpp", this.installLlamacpp],
                     ["addHuggingfaceModel", this.addHuggingfaceModel],
                     ["addModelFromLlamaApp", this.addModelFromLlamaApp],
+                    ["addModelFromOpenAiCompProvider", this.addModelFromOpenAiCompProvider],
                     ["selectEnv", this.selectEnv],
                     ["stopEnv", this.stopEnv],
                     ["showEnvView", this.showEnvView],
@@ -316,6 +317,13 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             OpenAiProvidersKeys.LlamaApp,
             this.app.modelService.getTypeDetails(ModelType.Tools)
         );
+    }
+
+    // Shortcut from the agent view menu: adds a tools model from an OpenAI
+    // compatible provider without going through "Manage Tools Model..." first.
+    // Same code path as that menu action (modelService.addModel -> 'oaiComp').
+    addModelFromOpenAiCompProvider = async (message: any, webviewView: vscode.WebviewView) => {
+        await this.app.modelService.addModel(ModelType.Tools, "oaiComp");
     }
     
     selectEnv = async (message: any, webviewView: vscode.WebviewView) => {

@@ -699,6 +699,13 @@ const AgentView: React.FC<AgentViewProps> = ({
   const addModelFromLlamaApp = useCallback(() => {
     vscode.postMessage({ command: 'addModelFromLlamaApp' });
   }, []);
+
+  // Shortcut for the tools-model action "Add tools model from OpenAI compatible
+  // provider...", so the user does not have to go through "Manage Tools Model..."
+  // first. The extension side calls modelService.addModel(ModelType.Tools, 'oaiComp').
+  const addModelFromOpenAiCompProvider = useCallback(() => {
+    vscode.postMessage({ command: 'addModelFromOpenAiCompProvider' });
+  }, []);
   
 
   const menuItems: MenuItem[] = [
@@ -713,7 +720,15 @@ const AgentView: React.FC<AgentViewProps> = ({
       : []),
     { label: 'Select Tools…', icon: <WrenchIcon />, onSelect: () => vscode.postMessage({ command: 'configureTools', text: inputText }) },
     { label: 'Delete current chat', icon: <TrashIcon />, danger: true, onSelect: () => vscode.postMessage({ command: 'deleteCurrentChat' }) },
-    { label: 'Manage Tools Model…', icon: <ShieldIcon />, onSelect: manageToolsModels }
+    { label: 'Manage Tools Model…', icon: <ShieldIcon />, onSelect: manageToolsModels },
+    // Direct shortcut to the "Add tools model from OpenAI compatible provider..."
+    // action that otherwise hides behind "Manage Tools Model...".
+    {
+      label: 'Add Model From Provider…',
+      title: 'Add tools model from OpenAI compatible provider...',
+      icon: <ShieldIcon />,
+      onSelect: addModelFromOpenAiCompProvider
+    }
   ];
 
   return (
