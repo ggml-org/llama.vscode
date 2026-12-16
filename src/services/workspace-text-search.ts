@@ -292,7 +292,7 @@ export class WorkspaceTextSearch {
                 if (text === undefined || !wholeTextRegex.test(text)) continue;
                 scanned++;
 
-                const lines = text.split('\n');
+                const lines = text.split(/\r?\n/);
                 for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
                     // Tested untrimmed, so ^/$ keep their per-line meaning.
                     if (!lineRegex.test(lines[lineIndex])) continue;

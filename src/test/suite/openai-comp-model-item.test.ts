@@ -53,8 +53,9 @@ suite("OpenAI-compatible model picker", () => {
     });
 
     test("keeps key-only discovery independent of model filtering", () => {
-        const apiRoute = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ApiRoute];
-        assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[apiRoute], { requireKey: true });
+        for (const key of [OpenAiProvidersKeys.ApiRoute, OpenAiProvidersKeys.Infer]) {
+            assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], { requireKey: true });
+        }
         assert.strictEqual(OPENAI_COMP_DISCOVERY["https://example.invalid"], undefined);
     });
 
@@ -166,6 +167,21 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.label, "Smart Router (Highest tool & code adherence)");
         assert.strictEqual(item.description, "1048576 context");
         assert.strictEqual(item.detail, "bf16/auto:coding");
+    });
+
+    test("registers Infer without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer];
+        assert.strictEqual(endpoint, "https://infer.flow7.org");
+        assert.strictEqual(endpoint + "/v1/models", "https://infer.flow7.org/v1/models");
+    });
+
+    test("keeps an Infer model ID with its route suffix", () => {
+        const id = "infer/claude-sonnet-5-5:low-cost";
+        const item = formatOpenAiCompModelItem({ id });
+        assert.strictEqual(item.label, id);
+        assert.strictEqual(item.description, "Context and pricing not provided");
+        assert.strictEqual(item.detail, id);
+        assert.strictEqual(item.detail?.split("|").slice(-1)[0]?.trim(), id);
     });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {

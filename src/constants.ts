@@ -440,6 +440,7 @@ export enum OpenAiProvidersKeys {
   Morse = 'Morse...',
   Straitly = 'Straitly...',
   Bf16 = 'bf16.ai...',
+  Infer = 'Infer...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -473,6 +474,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.ImpactRelay]: "https://api.impact-relay.com",
   [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
+  [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
@@ -490,6 +492,7 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, DiscoveryOptions>> = 
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
     requireKey: true,
     modelType: ModelType.Chat,

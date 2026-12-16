@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import axios from 'axios';
+import { StringDecoder } from 'string_decoder';
 import { Application } from './application';
 import type { RequestTraceContext } from './llama-server';
 import {
@@ -481,15 +482,27 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 resolveOnce();
             });
 
-            readable.on('data', (chunk: Buffer) => {
-                processBufferedLines(chunk.toString('utf8'));
+            // The stream can split a multi-byte UTF-8 character across two
+            // buffers. Decoding buffer by buffer would turn the character into
+            // U+FFFD before the SSE parser ever sees the complete line, so the
+            // decoder keeps the incomplete trailing bytes for the next chunk.
+            // NOTE: this is deliberately done here instead of stream.
+            // setEncoding('utf8'): switching the stream's own encoding changes
+            // how the (already piped) HTTP response behaves and produced
+            // "Stream error during generation" on every agent request.
+            const utf8 = new StringDecoder('utf8');
+
+            readable.on('data', (chunk: Buffer | string) => {
+                const chunkText = typeof chunk === 'string' ? chunk : utf8.write(chunk);
+                processBufferedLines(chunkText);
                 if (settled) {
                     return;
                 }
             });
 
             readable.on('end', () => {
-                if (processBufferedLines('', true)) {
+                // Flush the bytes the decoder was still holding.
+                if (processBufferedLines(utf8.end(), true)) {
                     return;
                 }
                 finalize();

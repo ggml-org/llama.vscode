@@ -138,7 +138,14 @@ export const PREDEFINED_LISTS = new Map<string, any>([
               "isKeyRequired": true
             },
             {
-              "name": "(OpenRouter) Qwen3.7 Flash 1M context $0.03/M input $0.13/M output (if input tokens > 32K the price is higher)",
+              "name": "(OpenRouter) DeepSeek V4.1 Flash 1214 1M context $0.15/M input $0.60/M output",
+              "localStartCommand": "",
+              "endpoint": "https://openrouter.ai/api",
+              "aiModel": "deepseek/deepseek-v4.1-flash-1214",
+              "isKeyRequired": true
+            },
+            {
+              "name": "(OpenRouter) Qwen3.7 Flash 1M context $0.03/M input $0.13/M output",
               "localStartCommand": "",
               "endpoint": "https://openrouter.ai/api",
               "aiModel": "qwen/qwen3.7-flash",

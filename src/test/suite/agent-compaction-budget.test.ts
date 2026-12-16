@@ -144,4 +144,138 @@ suite('Agent compaction budget Test Suite', () => {
         assert.strictEqual(state.counted.length, 0);
         assert.strictEqual(state.summaries, 0);
     });
+
+    test('summarize does not split an assistant tool_calls message from its tool results', async () => {
+        const summarizedBatches: ChatMessage[][] = [];
+        const agent = new LlamaAgent({
+            configuration: { chats_msgs_keep: 4 },
+            prompts: { TOOLS_SYSTEM_PROMPT_ACTION: 'System prompt' },
+            isAgentSelected: () => false,
+        } as unknown as Application);
+        const messages: ChatMessage[] = [
+            { role: 'system', content: 'System prompt' },
+            { role: 'user', content: 'Initial request' },
+            {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                    { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+                    { id: 'c2', type: 'function', function: { name: 'list_dir', arguments: '{}' } },
+                ],
+            } as ChatMessage,
+            { role: 'tool', content: 'res1', tool_call_id: 'c1' },
+            { role: 'tool', content: 'res2', tool_call_id: 'c2' },
+            {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                    { id: 'c3', type: 'function', function: { name: 'edit_file', arguments: '{}' } },
+                ],
+            } as ChatMessage,
+            { role: 'tool', content: 'res3', tool_call_id: 'c3' },
+        ];
+        Object.assign(agent, {
+            messages,
+            generateSummary: async (oldMessages: ChatMessage[]) => {
+                summarizedBatches.push(oldMessages);
+                return 'summary text';
+            },
+        });
+
+        const ok = await agent.summarize();
+        assert.strictEqual(ok, true);
+        assert.strictEqual(summarizedBatches.length, 1);
+        assert.deepStrictEqual(
+            summarizedBatches[0].map(m => m.role),
+            ['user'],
+            'oldMessages must not end with an assistant tool_calls message without its tool results',
+        );
+        const kept = (agent as unknown as { messages: ChatMessage[] }).messages;
+        assert.deepStrictEqual(
+            kept.map(m => m.role),
+            ['system', 'assistant', 'assistant', 'tool', 'tool', 'assistant', 'tool'],
+            'kept messages must start at the assistant tool_calls message, not an orphan tool message',
+        );
+    });
+
+    test('summarizeForSession does not split an assistant tool_calls message from its tool results', async () => {
+        const summarizedBatches: ChatMessage[][] = [];
+        const agent = Object.create(LlamaAgent.prototype) as LlamaAgent;
+        const session = {
+            messages: [
+                { role: 'system', content: 'System prompt' },
+                { role: 'user', content: 'Initial request' },
+                {
+                    role: 'assistant',
+                    content: '',
+                    tool_calls: [
+                        { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+                        { id: 'c2', type: 'function', function: { name: 'list_dir', arguments: '{}' } },
+                    ],
+                } as ChatMessage,
+                { role: 'tool', content: 'res1', tool_call_id: 'c1' },
+                { role: 'tool', content: 'res2', tool_call_id: 'c2' },
+                {
+                    role: 'assistant',
+                    content: '',
+                    tool_calls: [
+                        { id: 'c3', type: 'function', function: { name: 'edit_file', arguments: '{}' } },
+                    ],
+                } as ChatMessage,
+                { role: 'tool', content: 'res3', tool_call_id: 'c3' },
+            ] as ChatMessage[],
+        } as AgentSession;
+        Object.assign(agent, {
+            app: { configuration: { chats_msgs_keep: 4 } },
+            generateSummaryForSession: async (_session: AgentSession, oldMessages: ChatMessage[]) => {
+                summarizedBatches.push(oldMessages);
+                return 'summary text';
+            },
+        });
+
+        const ok = await (agent as unknown as { summarizeForSession: (s: AgentSession) => Promise<boolean> }).summarizeForSession(session);
+        assert.strictEqual(ok, true);
+        assert.strictEqual(summarizedBatches.length, 1);
+        assert.deepStrictEqual(
+            summarizedBatches[0].map(m => m.role),
+            ['user'],
+            'oldMessages must not end with an assistant tool_calls message without its tool results',
+        );
+        assert.deepStrictEqual(
+            session.messages.map(m => m.role),
+            ['system', 'assistant', 'assistant', 'tool', 'tool', 'assistant', 'tool'],
+            'kept messages must start at the assistant tool_calls message, not an orphan tool message',
+        );
+    });
+
+    test('summarizeForSession returns false when backing up to step boundary leaves nothing to summarize', async () => {
+        let called = false;
+        const agent = Object.create(LlamaAgent.prototype) as LlamaAgent;
+        const session = {
+            messages: [
+                { role: 'system', content: 'System prompt' },
+                {
+                    role: 'assistant',
+                    content: '',
+                    tool_calls: [
+                        { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+                        { id: 'c2', type: 'function', function: { name: 'list_dir', arguments: '{}' } },
+                    ],
+                } as ChatMessage,
+                { role: 'tool', content: 'res1', tool_call_id: 'c1' },
+                { role: 'tool', content: 'res2', tool_call_id: 'c2' },
+            ] as ChatMessage[],
+        } as AgentSession;
+        Object.assign(agent, {
+            app: { configuration: { chats_msgs_keep: 2 } },
+            generateSummaryForSession: async () => {
+                called = true;
+                return 'summary text';
+            },
+        });
+
+        const ok = await (agent as unknown as { summarizeForSession: (s: AgentSession) => Promise<boolean> }).summarizeForSession(session);
+        assert.strictEqual(ok, false);
+        assert.strictEqual(called, false);
+    });
 });
