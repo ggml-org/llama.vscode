@@ -425,6 +425,7 @@ export enum OpenAiProvidersKeys {
   UberLLM = 'MartLLM...',
   StandardCompute = 'Standard Compute...',
   Requesty = 'Requesty...',
+  Kunavo = 'Kunavo...',
   Lunomi = 'Lunomi...',
   LLMTR = 'LLMTR...', 
   TeamoRouter = 'TeamoRouter...',
@@ -458,6 +459,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.UberLLM]: "https://api.martllm.com",
   [OpenAiProvidersKeys.StandardCompute]: "https://api.stdcmpt.com",
   [OpenAiProvidersKeys.Requesty]: "https://router.requesty.ai",
+  [OpenAiProvidersKeys.Kunavo]: "https://api.kunavo.com",
   [OpenAiProvidersKeys.Lunomi]: "https://api.lunomi.io",
   [OpenAiProvidersKeys.LLMTR]: "https://llmtr.com",
   [OpenAiProvidersKeys.Morse]: "https://inference.trymorse.ai",
@@ -475,6 +477,29 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
+
+// Model discovery can require a key even before a model is selected.
+interface DiscoveryOptions {
+  requireKey?: boolean;
+  modelType?: ModelType;
+  includeModel?: (model: unknown) => boolean;
+}
+
+export const OPENAI_COMP_DISCOVERY: Partial<Record<string, DiscoveryOptions>> = {
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ApiRoute]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Cheapaimodel]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lunomi]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
+    requireKey: true,
+    modelType: ModelType.Chat,
+    // The same catalog also lists image, video and audio models.
+    includeModel: model => (model as { kunavo?: { endpoint?: string } } | null)?.kunavo?.endpoint === "chat",
+  },
+};
 
 export const SUPPORTED_IMG_FILE_EXTS: { [key: string]: string } = {
     '.jpeg': 'image/jpeg',
