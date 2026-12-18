@@ -16,8 +16,9 @@ import { describeAgentCommandProfile, ResolvedAgentCommandProfile } from './serv
 import { resolveToolRoute } from './services/tool-routing';
 import { TOOL_RESULT_END } from './services/agent-log-format';
 import { buildPromptVariables, resolvePromptVariables } from './services/prompt-variables';
-import type { AgentRequestOverrides } from './llama-server';
+import type { AgentContextTurn, AgentRequestOverrides } from './llama-server';
 import type { RequestDetailsOverride } from './llama-server';
+import { inspectCheckpointCalls } from './services/agent-context-checkpoint';
 
 interface Frontmatter {
   [key: string]: any;
@@ -1094,6 +1095,10 @@ export class LlamaAgent {
         
         // Flush initial log (UiLogDestination does this automatically on append)
         session.logDestination.append("");
+        const contextCheckpoints = this.app.configuration.tools_context_checkpoints &&
+            !session.contextImage && session.messages.every(message => typeof message.content !== 'object' || message.content === null);
+        let checkpointFocus: string | undefined;
+        let textOnlyHandoff = false;
         
         try {
             while (session.iterations < this.app.configuration.tools_max_iterations){
@@ -1109,7 +1114,25 @@ export class LlamaAgent {
                         session.messages.push({"role": "user", "content": remindersText});
                     }
                     
-                    await this.summarizeToFitCurrentBudgetForSession(session);
+                    const overrides = this.buildSessionOverrides(session);
+                    let contextTurn: AgentContextTurn | undefined;
+                    if (contextCheckpoints) {
+                        contextTurn = await this.prepareCheckpointTurn(session, overrides, checkpointFocus, textOnlyHandoff);
+                        checkpointFocus = undefined;
+                        if (session.abortController.signal.aborted || session.startedAt < this.lastStopRequestTime) {
+                            this.prepareSessionStopForSession(session, "Session stopped.");
+                            return "agent stopped";
+                        }
+                        if (contextTurn.outputTokens < contextTurn.minimumTokens) {
+                            const message = 'Context budget exhausted. Resume from the last complete turn with a shorter context.';
+                            this.prepareSessionStopForSession(session, message);
+                            return message;
+                        }
+                        overrides.contextTurn = contextTurn;
+                        textOnlyHandoff = contextTurn.textOnly;
+                    } else {
+                        await this.summarizeToFitCurrentBudgetForSession(session);
+                    }
                     
                     let streamed = "";
                     let deltaBuffer = "";
@@ -1152,7 +1175,7 @@ export class LlamaAgent {
                         session.abortController?.signal, 
                         !session.sentContextImages.includes(session.contextImage) ? session.contextImage : "",
                         session.iterations,
-                        this.buildSessionOverrides(session)
+                        overrides
                     );
                     
                     waitingIndicator?.stopWaitingIndicator();
@@ -1182,7 +1205,7 @@ export class LlamaAgent {
                             session.logDestination.append(`Prompt tokens: ${data.error.n_prompt_tokens}, context window: ${data.error.n_ctx}  \n`);
                         }
 
-                        const summarized = await this.summarizeToFitCurrentBudgetForSession(session);
+                        const summarized = !contextCheckpoints && await this.summarizeToFitCurrentBudgetForSession(session);
                         if (summarized) {
                             this.app.logger.addEventLog('AGENT', 'CONTEXT_RETRY', `iteration=${session.iterations}`);
                             continue;
@@ -1210,8 +1233,35 @@ export class LlamaAgent {
                         this.prepareSessionStopForSession(session, "Session stopped.");
                         return "agent stopped";
                     }
+
+                    if (contextTurn) {
+                        session.lastReqTokens = data.usage?.total_tokens ?? contextTurn.promptTokens;
+                        const calls = data.choices[0].message.tool_calls ?? [];
+                        const decision = inspectCheckpointCalls(calls, contextTurn.checkpointOffered,
+                            finishReason, data.truncated);
+                        if (!decision.valid || (contextTurn.textOnly && calls.length > 0)) {
+                            const message = 'The agent discarded an incomplete or invalid tool-call batch.';
+                            if (contextTurn.textOnly) {
+                                this.prepareSessionStopForSession(session, message);
+                                return message;
+                            }
+                            session.logDestination.append(message + ' Switching to a short handoff.  \n');
+                            textOnlyHandoff = true;
+                            this.deliverInSessionTextsForSession(session);
+                            continue;
+                        }
+                        if (decision.focus !== undefined) {
+                            checkpointFocus = decision.focus;
+                            this.deliverInSessionTextsForSession(session);
+                            continue;
+                        }
+                    }
                     
                     session.messages.push(data.choices[0].message as ChatMessage);
+                    if (contextTurn?.textOnly) {
+                        this.deliverInSessionTextsForSession(session);
+                        break;
+                    }
                     
                     // A text queued with "Send to session" must reach the agent
                     // even when this answer ends without a tool call (the model
@@ -1692,6 +1742,42 @@ export class LlamaAgent {
             : undefined;
     }
 
+    private async prepareCheckpointTurn(session: AgentSession, overrides: AgentRequestOverrides,
+        focus: string | undefined, textOnly: boolean): Promise<AgentContextTurn> {
+        const server = this.app.llamaServer;
+        const limits = await server.getToolsModelTokenLimits(session.profile?.model, true);
+        const prepare = (handoff: boolean, offerCheckpoint = true) => server.prepareAgentContextTurn(
+            session.messages, session.iterations, limits, overrides, session.abortController.signal,
+            handoff, offerCheckpoint);
+        let turn = await prepare(textOnly);
+        const needsCompaction = turn.outputTokens < turn.minimumTokens;
+        if (!textOnly && (focus !== undefined || (needsCompaction && this.app.configuration.chats_summarize_old_msgs))) {
+            const original = session.messages;
+            let accepted = false;
+            try {
+                if (await this.summarizeForSession(session, { focus: focus ?? '' })) {
+                    const compacted = await prepare(false);
+                    if (compacted.promptTokens < turn.promptTokens && !session.abortController.signal.aborted) {
+                        session.logDestination.append(`Context checkpoint compacted ${turn.promptTokens} to ${compacted.promptTokens} prompt tokens.  \n`);
+                        turn = compacted;
+                        accepted = true;
+                    }
+                }
+            } finally {
+                if (!accepted) session.messages = original;
+            }
+            if (!accepted && focus !== undefined) {
+                session.logDestination.append('Context checkpoint kept the original history. No smaller prompt was produced.  \n');
+                if (!needsCompaction) turn = await prepare(false, false);
+            }
+        }
+        if (!turn.textOnly && turn.outputTokens < turn.minimumTokens) {
+            session.logDestination.append('Context is tight. Asking for a short handoff with tools disabled.  \n');
+            turn = await prepare(true);
+        }
+        return turn;
+    }
+
     /**
      * Summarize messages for a specific session to fit current token budget
      */
@@ -1749,7 +1835,7 @@ export class LlamaAgent {
     /**
      * Generate summary for a specific session's messages
      */
-    private async summarizeForSession(session: AgentSession): Promise<boolean> {
+    private async summarizeForSession(session: AgentSession, checkpoint?: { focus: string }): Promise<boolean> {
         if (session.messages.length <= this.app.configuration.chats_msgs_keep) {
             return false;
         }
@@ -1767,7 +1853,7 @@ export class LlamaAgent {
         }
 
         try {
-            const summary = await this.generateSummaryForSession(session, oldMessages);
+            const summary = await this.generateSummaryForSession(session, oldMessages, checkpoint);
             
             // Replace old messages with the summary
             session.messages = [
@@ -1778,7 +1864,9 @@ export class LlamaAgent {
                 },
                 ...recentMessages
             ];
-            vscode.window.showInformationMessage(`${oldMessages.length} messages summarized. Last ${recentMessages.length} messages left.`);
+            if (!checkpoint) {
+                vscode.window.showInformationMessage(`${oldMessages.length} messages summarized. Last ${recentMessages.length} messages left.`);
+            }
             return true;
 
         } catch (error) {
@@ -1790,9 +1878,14 @@ export class LlamaAgent {
     /**
      * Generate summary using session-specific abort controller
      */
-    private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[]): Promise<string> {
-        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", 0, this.buildSessionOverrides(session));
+    private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[],
+        checkpointSummary?: { focus: string }): Promise<string> {
+        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal,
+            "", 0, { ...this.buildSessionOverrides(session), checkpointSummary });
         if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary");
+        if (checkpointSummary && (data.truncated || data.choices[0].finish_reason === 'length')) {
+            throw Error('Context checkpoint summary was truncated');
+        }
         
         return data?.choices[0]?.message?.content?.trim();
     }

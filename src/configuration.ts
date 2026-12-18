@@ -124,6 +124,7 @@ export class Configuration {
     chats_max_history = 50;
     chats_max_tokens = 64000;
     chats_summarize_old_msgs = false;
+    tools_context_checkpoints = false;
     chats_msgs_keep = 50
     lm_max_input_tokens = 0;
     lm_max_output_tokens = 0;
@@ -305,6 +306,7 @@ export class Configuration {
         this.chats_max_tokens = Number(config.get<number>("chats_max_tokens"));
         this.max_parallel_completions = Number(config.get<number>("max_parallel_completions"));
         this.chats_summarize_old_msgs = Boolean(config.get<boolean>("chats_summarize_old_msgs"));
+        this.tools_context_checkpoints = Boolean(config.get<boolean>("tools_context_checkpoints"));
         this.chats_msgs_keep = Number(config.get<number>("chats_msgs_keep"));
         this.lm_max_input_tokens = Number(config.get<number>("lm_max_input_tokens"));
         this.lm_max_output_tokens = Number(config.get<number>("lm_max_output_tokens"));

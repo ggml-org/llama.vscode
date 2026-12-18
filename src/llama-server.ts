@@ -17,6 +17,7 @@ import {
 } from "./services/terminal-command";
 import {
     buildRuntimePropsUrl,
+    DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS,
     estimateTokenCount,
     extractRuntimeContextSize,
     isLikelyLlamaCppProvider,
@@ -24,6 +25,7 @@ import {
     resolveModelTokenLimits,
     ResolvedModelTokenLimits,
 } from './language-model-token-limits';
+import { CHECKPOINT_TOOL, CHECKPOINT_TOOL_NAME } from './services/agent-context-checkpoint';
 
 const STATUS_OK = 200;
 
@@ -239,6 +241,27 @@ export interface AgentRequestOverrides {
     tools?: string[];
     /** False for background sessions: their tokens must not be booked on the loaded chat. */
     trackChatTokens?: boolean;
+    contextTurn?: AgentContextTurn;
+    checkpointSummary?: { focus: string };
+}
+
+interface AgentToolRequest {
+    messages: ChatMessage[];
+    model?: string;
+    tools: unknown[];
+    tool_choice: string;
+    stream: boolean;
+    stream_options?: { include_usage: boolean };
+    max_tokens?: number;
+}
+
+export interface AgentContextTurn {
+    request: AgentToolRequest;
+    promptTokens: number;
+    outputTokens: number;
+    minimumTokens: number;
+    checkpointOffered: boolean;
+    textOnly: boolean;
 }
 
 interface ResolvedRequestDetails {
@@ -602,7 +625,7 @@ export class LlamaServer {
     }
 
 
-    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "", toolNames?: string[]) {
+    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "", toolNames?: string[]): AgentToolRequest {
         this.app.tools.addSelectedTools();
         let toolChoice = "auto";
         // A per-command tool selection replaces the globally enabled set; the
@@ -637,6 +660,64 @@ export class LlamaServer {
             "tools": allTools,
             "tool_choice": toolChoice
         };
+    }
+
+    async prepareAgentContextTurn(messages: ChatMessage[], iterations: number, limits: ResolvedModelTokenLimits,
+        overrides: AgentRequestOverrides, signal: AbortSignal | undefined, textOnly = false,
+        offerCheckpoint = true): Promise<AgentContextTurn> {
+        const details = overrides.model
+            ? this.resolveRequestDetails(this.getToolsRequestDetailsFor(overrides.model))
+            : this.getToolsRequestDetails();
+        const request = this.createToolsRequestPayload([...messages], details.model, true, "", iterations,
+            details.endpoint, overrides.tools);
+        if (textOnly) {
+            request.tools = [];
+            request.tool_choice = 'none';
+        }
+        const checkpointOffered = offerCheckpoint && request.tools.length > 0 && request.tool_choice === 'auto' &&
+            !request.tools.some(tool => (tool as { function?: { name?: string } })?.function?.name === CHECKPOINT_TOOL_NAME);
+        if (checkpointOffered) request.tools.push(CHECKPOINT_TOOL);
+
+        const { maxInputTokens, maxOutputTokens } = limits;
+        const planningReserve = Math.min(maxOutputTokens, 32768);
+        const minimumTokens = Math.min(maxOutputTokens, textOnly ? 128 : 2048);
+        const count = async () => {
+            const { messages, model, tools, tool_choice } = request;
+            const root = Utils.trimTrailingSlash(details.endpoint);
+            const config = { ...details.requestConfig, signal, timeout: 15000 };
+            try {
+                const template = await axios.post<ApplyTemplateResponse>(`${root}/apply-template`,
+                    { messages, model, tools, tool_choice }, config);
+                if (typeof template.data.prompt !== 'string') throw Error();
+                const result = await axios.post<TokenizeResponse>(`${root}/tokenize`,
+                    { model, content: template.data.prompt, add_special: true, parse_special: true }, config);
+                if (!Array.isArray(result.data.tokens) || result.data.tokens.length === 0) throw Error();
+                return result.data.tokens.length;
+            } catch {
+                throw Error('Context checkpoint requires a successful llama.cpp prompt count.');
+            }
+        };
+        const beforeNote = await count();
+        const used = `Agent context meter (before this note): ${beforeNote} used of ${maxInputTokens} tokens, ${Math.max(0, maxInputTokens - beforeNote)} available. Planning reserve: ${planningReserve} tokens.`;
+        const guidance = textOnly
+            ? 'Give a short handoff with the current state and next action.'
+            : checkpointOffered
+                ? 'When useful, request_context_checkpoint on its own at a completed step. Include the evidence, decisions and next action to preserve.'
+                : 'Keep the next reply within the available space.';
+        const note = `[Agent context]\n${used} ${guidance}`;
+        // Keep the changing meter at the tail so the earlier prompt stays cacheable.
+        const last = request.messages.length - 1;
+        const message = request.messages[last];
+        if (message?.role === 'user' && typeof message.content === 'string') {
+            request.messages[last] = { ...message, content: `${message.content}\n\n${note}` };
+        } else {
+            request.messages.push({ role: 'user', content: note });
+        }
+        const promptTokens = await count();
+        const outputTokens = Math.max(0, Math.min(textOnly ? 512 : maxOutputTokens, maxOutputTokens,
+            maxInputTokens - promptTokens - DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS));
+        request.max_tokens = outputTokens;
+        return { request, promptTokens, outputTokens, minimumTokens, checkpointOffered, textOnly };
     }
 
     private summarizeTemplateMessages(messages: unknown[]): string {
@@ -759,7 +840,7 @@ export class LlamaServer {
         );
     }
 
-    async getToolsModelTokenLimits(modelOverride?: LlmModel): Promise<ResolvedModelTokenLimits> {
+    async getToolsModelTokenLimits(modelOverride?: LlmModel, verifyRuntime = false): Promise<ResolvedModelTokenLimits> {
         // The cache key contains endpoint and model, so a per-command tools model
         // gets its own cache entry without extra bookkeeping.
         const overrideDetails = modelOverride ? this.getToolsRequestDetailsFor(modelOverride) : undefined;
@@ -776,6 +857,7 @@ export class LlamaServer {
             this.app.configuration.ai_api_version,
             this.app.configuration.lm_max_input_tokens,
             this.app.configuration.lm_max_output_tokens,
+            verifyRuntime,
         ].join('|');
 
         if (this.toolsTokenLimitsCache
@@ -794,9 +876,13 @@ export class LlamaServer {
                 configuredMaxOutputTokens,
             }
         );
+        const fallback = () => {
+            if (verifyRuntime) throw Error('Context checkpoint could not verify the selected llama.cpp context size.');
+            return fallbackLimits;
+        };
 
         if (!endpoint) {
-            return fallbackLimits;
+            return fallback();
         }
 
         const modelsUrl = `${Utils.trimTrailingSlash(endpoint)}/${this.app.configuration.ai_api_version}/models`;
@@ -805,7 +891,7 @@ export class LlamaServer {
             this.logApiRequest('TOOLS_MODELS', 'GET', modelsUrl, `model=${model || 'none'}`);
             const response = await axios.get<OpenAIModelsResponse>(
                 modelsUrl,
-                requestConfig
+                verifyRuntime ? { ...requestConfig, timeout: 15000 } : requestConfig
             );
             this.logApiResponse('TOOLS_MODELS', 'GET', modelsUrl, `count=${response.data?.data?.length ?? 0}`);
 
@@ -815,27 +901,32 @@ export class LlamaServer {
                 ?? (models.length === 1 ? models[0] : undefined);
 
             if (!matchedModel) {
-                return fallbackLimits;
+                return fallback();
             }
 
             let runtimeContextSize: number | undefined;
-            if (configuredMaxInputTokens <= 0 && isLikelyLlamaCppProvider([matchedModel])) {
+            if (verifyRuntime || (configuredMaxInputTokens <= 0 && isLikelyLlamaCppProvider([matchedModel]))) {
                 try {
-                    const propsUrl = models.length === 1
+                    const propsUrl = models.length === 1 && !verifyRuntime
                         ? buildRuntimePropsUrl(endpoint)
                         : buildRuntimePropsUrl(endpoint, matchedModel.id);
                     this.logApiRequest('TOOLS_PROPS', 'GET', propsUrl, `model=${matchedModel.id}`);
-                    const propsResponse = await axios.get(propsUrl, requestConfig);
+                    const propsResponse = await axios.get(propsUrl,
+                        verifyRuntime ? { ...requestConfig, timeout: 15000 } : requestConfig);
                     runtimeContextSize = extractRuntimeContextSize(propsResponse.data);
                     this.logApiResponse('TOOLS_PROPS', 'GET', propsUrl, `n_ctx=${runtimeContextSize ?? 'unknown'}`);
                 } catch (error) {
-                    this.logApiError('TOOLS_PROPS', 'GET', models.length === 1 ? buildRuntimePropsUrl(endpoint) : buildRuntimePropsUrl(endpoint, matchedModel.id), error, `model=${matchedModel.id}`);
+                    this.logApiError('TOOLS_PROPS', 'GET', models.length === 1 && !verifyRuntime
+                        ? buildRuntimePropsUrl(endpoint) : buildRuntimePropsUrl(endpoint, matchedModel.id),
+                    error, `model=${matchedModel.id}`);
                     runtimeContextSize = undefined;
                 }
             }
+            if (verifyRuntime && runtimeContextSize === undefined) return fallback();
 
             const limits = resolveModelTokenLimits(matchedModel, {
-                configuredMaxInputTokens,
+                configuredMaxInputTokens: verifyRuntime && runtimeContextSize && configuredMaxInputTokens > 0
+                    ? Math.min(configuredMaxInputTokens, runtimeContextSize) : configuredMaxInputTokens,
                 configuredMaxOutputTokens,
                 runtimeContextSize,
             });
@@ -849,7 +940,7 @@ export class LlamaServer {
             return limits;
         } catch (error) {
             this.logApiError('TOOLS_MODELS', 'GET', modelsUrl, error, `model=${model || 'none'}`);
-            return fallbackLimits;
+            return fallback();
         }
     }
 
@@ -1098,6 +1189,11 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
         if (isSummarization) {
             request = this.createGetSummaryRequestPayload(messages, model);
+            if (overrides?.checkpointSummary) {
+                request.max_tokens = 1024;
+                const focus = overrides.checkpointSummary.focus;
+                if (focus) request.messages[0].content += `\n\nThe agent requested that the handoff preserve: ${focus}`;
+            }
             try {
                 this.logApiRequest('TOOLS_SUMMARY', 'POST', uri, `model=${model || 'none'} | ${this.summarizeTemplateMessages(request.messages as unknown[])}`, trace);
                 const response = await axios.post<LlamaToolsResponse>(
@@ -1114,7 +1210,11 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
 
         // Streaming branch for tools/agent calls
-        request = this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint, overrides?.tools);
+        if (overrides?.contextTurn && overrides.contextTurn.outputTokens < overrides.contextTurn.minimumTokens) {
+            throw Error('The prepared agent turn has insufficient context headroom.');
+        }
+        request = overrides?.contextTurn?.request ??
+            this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint, overrides?.tools);
         try {
             const streamResponse = await axios.post<any>(
                 uri,

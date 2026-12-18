@@ -1762,6 +1762,11 @@
           "default": 5,
           "description": "The number of messages to keep summarizing/compacting a chat."
         },
+        "llama-vscode.tools_context_checkpoints": {
+          "type": "boolean",
+          "default": false,
+          "description": "Experimental text-only llama.cpp agent checkpoints. Show the model its measured context usage and let it request compaction."
+        },
         "llama-vscode.tools_log_calls": {
           "type": "boolean",
           "default": false,
