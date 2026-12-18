@@ -177,7 +177,8 @@ suite('Agent context checkpoints', () => {
         assert.strictEqual(session.messages, summary);
         assert.strictEqual(turn.promptTokens, 1000);
         assert.strictEqual(turn.checkpointOffered, false);
-        assert.match(requests[requests.length - 1].status, /checkpoint completed/);
+        assert.match(requests[requests.length - 1].status,
+            /You requested a context checkpoint\. Your checkpoint request completed successfully\./);
         assert.match(logged.join(''), /4000 to 1000 prompt tokens/);
     });
 
@@ -202,6 +203,84 @@ suite('Agent context checkpoints', () => {
         assert.strictEqual(turn.textOnly, true);
         assert.strictEqual(requests.length, 3);
     });
+
+    for (const nextLine of [1, 2]) {
+        const repeats = nextLine === 1;
+        test(repeats ? 'hands off without re-reading the same range after a checkpoint'
+            : 'allows reading a different range after a checkpoint', async () => {
+            const session = {
+                messages: [{ role: 'system', content: 'Inspect a file' }], originalQuery: 'Read once and report',
+                newMessage: { role: 'user' }, contextImage: '', sentContextImages: [],
+                startedAt: 1, iterations: 0, changedFiles: new Set(), deletedFiles: new Set(),
+                inSessionTexts: [], options: { background: true }, abortController: new AbortController(),
+                logDestination: { append() {} },
+            } as unknown as AgentSession;
+            const reads: number[] = [];
+            const handoffModes: boolean[] = [];
+            const checkpointNotices: string[] = [];
+            let compactions = 0;
+            const firstRead = call('read_file', '{"file_path":"source.ts","first_line":1,"last_line_inclusive":3}', 'read-1');
+            const nextRead = call('read_file', JSON.stringify({
+                last_line_inclusive: 3, first_line: nextLine, file_path: 'source.ts',
+            }), 'read-2');
+            const agent = Object.assign(Object.create(LlamaAgent.prototype), {
+                app: {
+                    configuration: { tools_context_checkpoints: true, tools_max_iterations: 4,
+                        chats_summarize_old_msgs: true },
+                    hooks: { getHooks() {} },
+                    agentReminder: { getRemindersWithSession: () => '' },
+                    modelService: { selectDefaultToolsModelIfNone: async () => true },
+                    tools: {
+                        toolsFunc: new Map([['read_file', async (args: string) => {
+                            reads.push(JSON.parse(args).first_line);
+                            return 'Verified source content';
+                        }]]),
+                        toolsFuncDesc: new Map(),
+                        vscodeToolsSelected: new Set(),
+                    },
+                    llamaServer: {
+                        getToolsModelTokenLimits: async () => ({ maxInputTokens: 8192, maxOutputTokens: 2048 }),
+                        prepareAgentContextTurn: async (messages: ChatMessage[], _iteration: number,
+                            _limits: unknown, _overrides: unknown, _signal: AbortSignal, textOnly: boolean,
+                            offerCheckpoint: boolean, status: string) => {
+                            if (status) checkpointNotices.push(status);
+                            const tight = compactions === 0 && messages.some(message => message.role === 'tool');
+                            return { promptTokens: tight ? 7850 : 1000, outputTokens: tight ? 86 : 2048,
+                                minimumTokens: textOnly ? 128 : 512, textOnly, checkpointOffered: offerCheckpoint };
+                        },
+                        getAgentCompletion: async (_messages: ChatMessage[], _summary: boolean,
+                            _delta: unknown, _signal: AbortSignal, _image: string, iteration: number,
+                            overrides: AgentRequestOverrides) => {
+                            handoffModes.push(Boolean(overrides.contextTurn?.textOnly));
+                            return { choices: [iteration <= 2
+                                ? { message: { role: 'assistant', tool_calls: [iteration === 1 ? firstRead : nextRead] },
+                                    finish_reason: 'tool_calls' }
+                                : { message: { role: 'assistant', content: 'Report the verified result and next action.' },
+                                    finish_reason: 'stop' }] };
+                        },
+                    },
+                },
+                lastStopRequestTime: 0,
+                applyPromptVariables: async (text: string) => text,
+                resolveAgentCommand: async () => ({ prompt: '' }),
+                assembleQuery: async (text: string) => text,
+                summarizeForSession: async (active: AgentSession) => {
+                    compactions++;
+                    active.messages = [{ role: 'system', content: 'Inspect a file' },
+                        { role: 'assistant', content: 'Read source.ts and verified the result.' }];
+                    return true;
+                },
+                deliverInSessionTextsForSession() {},
+                removeTodoFileForSession() {},
+            }) as { executeSession(session: AgentSession): Promise<string> };
+            assert.strictEqual(await agent.executeSession(session), 'Report the verified result and next action.');
+            assert.strictEqual(compactions, 1);
+            assert.deepStrictEqual(reads, repeats ? [1] : [1, 2]);
+            assert.deepStrictEqual(handoffModes, [false, false, repeats]);
+            assert.match(checkpointNotices[0], /The agent automatically completed a context checkpoint/);
+            assert.equal(session.messages.some(message => message.tool_call_id === 'read-2'), !repeats);
+        });
+    }
 
     test('the agent loop keeps a partial command out of history and generates a handoff instead', async () => {
         const messages: ChatMessage[] = [{ role: 'system', content: 'System' }];

@@ -263,6 +263,7 @@ export interface AgentContextTurn {
     minimumTokens: number;
     checkpointOffered: boolean;
     textOnly: boolean;
+    completedCheckpointRead?: string;
 }
 
 interface ResolvedRequestDetails {

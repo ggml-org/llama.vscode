@@ -17,6 +17,30 @@ export const CHECKPOINT_TOOL = {
 
 type ToolCall = { id: string; function: { name: string; arguments: string } };
 
+export function checkpointReadKey(call: ToolCall): string | undefined {
+    if (call.function.name !== 'read_file') return;
+    try {
+        const args = JSON.parse(call.function.arguments);
+        if (typeof args?.file_path !== 'string' || !args.file_path) return;
+        if (args.should_read_entire_file === true) return JSON.stringify([args.file_path, 'entire']);
+        if ((args.should_read_entire_file === undefined || args.should_read_entire_file === false) &&
+            Number.isInteger(args.first_line) && args.first_line > 0 &&
+            Number.isInteger(args.last_line_inclusive) && args.last_line_inclusive >= args.first_line) {
+            return JSON.stringify([args.file_path, args.first_line, args.last_line_inclusive]);
+        }
+    } catch { /* Invalid arguments do not identify a completed read. */ }
+}
+
+export function lastCompletedCheckpointRead(messages: readonly ChatMessage[]): string | undefined {
+    const result = messages[messages.length - 1];
+    const request = messages[messages.length - 2] as (ChatMessage & { tool_calls?: ToolCall[] }) | undefined;
+    const call = request?.tool_calls?.[0];
+    if (result?.role === 'tool' && request?.role === 'assistant' &&
+        request.tool_calls?.length === 1 && call?.id && result.tool_call_id === call.id) {
+        return checkpointReadKey(call);
+    }
+}
+
 const summaryFields = ['verified_state', 'constraints', 'next_action'] as const;
 
 export const CHECKPOINT_SUMMARY_FORMAT = {

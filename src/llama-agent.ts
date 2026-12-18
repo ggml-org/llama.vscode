@@ -18,7 +18,8 @@ import { TOOL_RESULT_END } from './services/agent-log-format';
 import { buildPromptVariables, resolvePromptVariables } from './services/prompt-variables';
 import type { AgentContextTurn, AgentRequestOverrides } from './llama-server';
 import type { RequestDetailsOverride } from './llama-server';
-import { inspectCheckpointCalls, parseCheckpointSummary } from './services/agent-context-checkpoint';
+import { checkpointReadKey, inspectCheckpointCalls, lastCompletedCheckpointRead,
+    parseCheckpointSummary } from './services/agent-context-checkpoint';
 
 interface Frontmatter {
   [key: string]: any;
@@ -1099,6 +1100,7 @@ export class LlamaAgent {
             !session.contextImage && session.messages.every(message => typeof message.content !== 'object' || message.content === null);
         let checkpointFocus: string | undefined;
         let textOnlyHandoff = false;
+        let handoffReason = '';
         
         try {
             while (session.iterations < this.app.configuration.tools_max_iterations){
@@ -1117,7 +1119,8 @@ export class LlamaAgent {
                     const overrides = this.buildSessionOverrides(session);
                     let contextTurn: AgentContextTurn | undefined;
                     if (contextCheckpoints) {
-                        contextTurn = await this.prepareCheckpointTurn(session, overrides, checkpointFocus, textOnlyHandoff);
+                        contextTurn = await this.prepareCheckpointTurn(session, overrides, checkpointFocus,
+                            textOnlyHandoff, handoffReason);
                         checkpointFocus = undefined;
                         if (session.abortController.signal.aborted || session.startedAt < this.lastStopRequestTime) {
                             this.prepareSessionStopForSession(session, "Session stopped.");
@@ -1257,6 +1260,19 @@ export class LlamaAgent {
                         }
                         if (decision.focus !== undefined) {
                             checkpointFocus = decision.focus;
+                            this.deliverInSessionTextsForSession(session);
+                            continue;
+                        }
+                        if (contextTurn.completedCheckpointRead && calls.length === 1 &&
+                            contextTurn.completedCheckpointRead === checkpointReadKey(calls[0]) &&
+                            this.app.tools.toolsFunc.has('read_file')) {
+                            handoffReason = 'The same file read already returned a result before the checkpoint. Use the continuity brief and state any missing details.';
+                            if (session.iterations >= this.app.configuration.tools_max_iterations) {
+                                this.prepareSessionStopForSession(session, handoffReason);
+                                return handoffReason;
+                            }
+                            session.logDestination.append(handoffReason + ' Switching to a short handoff.  \n');
+                            textOnlyHandoff = true;
                             this.deliverInSessionTextsForSession(session);
                             continue;
                         }
@@ -1748,13 +1764,13 @@ export class LlamaAgent {
     }
 
     private async prepareCheckpointTurn(session: AgentSession, overrides: AgentRequestOverrides,
-        focus: string | undefined, textOnly: boolean): Promise<AgentContextTurn> {
+        focus: string | undefined, textOnly: boolean, handoffReason = ''): Promise<AgentContextTurn> {
         const server = this.app.llamaServer;
         const limits = await server.getToolsModelTokenLimits(session.profile?.model, true);
         const prepare = (handoff: boolean, offerCheckpoint = true, checkpointStatus = '') => server.prepareAgentContextTurn(
             session.messages, session.iterations, limits, overrides, session.abortController.signal,
             handoff, offerCheckpoint, checkpointStatus);
-        let turn = await prepare(textOnly);
+        let turn = await prepare(textOnly, !textOnly, handoffReason);
         const needsCompaction = turn.outputTokens < turn.minimumTokens;
         let checkpointStatus = '';
         if (!textOnly && (focus !== undefined || (needsCompaction && this.app.configuration.chats_summarize_old_msgs))) {
@@ -1764,8 +1780,11 @@ export class LlamaAgent {
                 if (await this.summarizeForSession(session, { focus: focus ?? '' })) {
                     const compacted = await prepare(false);
                     if (compacted.promptTokens < turn.promptTokens && !session.abortController.signal.aborted) {
-                        checkpointStatus = 'The context checkpoint completed. Continue the pending task from the continuity brief.';
+                        checkpointStatus = focus === undefined
+                            ? 'The agent automatically completed a context checkpoint. Continue the pending task from the continuity brief.'
+                            : 'You requested a context checkpoint. Your checkpoint request completed successfully. Continue the pending task from the continuity brief.';
                         const resumed = await prepare(false, false, checkpointStatus);
+                        resumed.completedCheckpointRead = lastCompletedCheckpointRead(original);
                         session.logDestination.append(`Context checkpoint compacted ${turn.promptTokens} to ${compacted.promptTokens} prompt tokens.  \n`);
                         turn = resumed;
                         accepted = true;

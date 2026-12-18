@@ -154,18 +154,21 @@ summarizes older messages when needed to leave room for the model's response.
 Token counting uses the session's model when one is specified, with a local
 estimate as fallback if the token-count endpoint is unavailable.
 
-Enable `llama-vscode.tools_context_checkpoints` to try model-requested compaction
-in text-only agent sessions on llama.cpp. The model sees measured context usage
+Enable `llama-vscode.tools_context_checkpoints` (off by default) to try
+model-requested compaction in text-only agent sessions on llama.cpp. The model sees measured context usage
 and can call `request_context_checkpoint` with a short handoff describing what
 to preserve. The usage note stays at the end of each request so earlier tokens
 can be reused from the cache. The extension verifies the model's runtime context
 and checks the rendered request, including tool schemas, before generating. A
 checkpoint requires a brief with verified state, constraints and a next action.
 The original context is kept until a smaller request has been measured. The
-next turn gets an explicit completion notice before it can request another checkpoint.
+next turn gets a completion notice that says whether the checkpoint was automatic
+or requested by the model.
 The planning reserve is at most a quarter of the context, capped at 32K tokens.
 When there is too little room for another tool turn, the agent can give a short
-text handoff. Incomplete tool-call batches are discarded before any tool runs.
+text handoff. An immediate repeat of the last completed file read after a
+checkpoint also prompts a text handoff. Incomplete tool-call batches are
+discarded before any tool runs.
 
 More details(https://github.com/ggml-org/llama.vscode/wiki) 
 
