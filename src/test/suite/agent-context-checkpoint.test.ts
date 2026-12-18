@@ -5,7 +5,8 @@ import { suite, test } from 'mocha';
 import type { Application } from '../../application';
 import { AgentSession, LlamaAgent } from '../../llama-agent';
 import { AgentContextTurn, AgentRequestOverrides, LlamaServer } from '../../llama-server';
-import { CHECKPOINT_TOOL_NAME, inspectCheckpointCalls } from '../../services/agent-context-checkpoint';
+import { CHECKPOINT_TOOL_NAME, checkpointSummaryMessages, inspectCheckpointCalls,
+    parseCheckpointSummary } from '../../services/agent-context-checkpoint';
 import { ChatMessage } from '../../types';
 
 const call = (name: string, args: string, id = 'call-1') => ({
@@ -31,10 +32,26 @@ suite('Agent context checkpoints', () => {
         assert.strictEqual(inspectCheckpointCalls([complete], true, 'tool_calls').valid, true);
     });
 
+    test('archives tool history as data and rejects summaries missing continuity fields', () => {
+        const history = [
+            { role: 'assistant', tool_calls: [call('run_terminal_command', '{"command":"partial')] },
+            { role: 'tool', content: 'Invalid JSON', tool_call_id: 'call-1' },
+        ];
+        const summaryRequest = checkpointSummaryMessages(history, 'Preserve the intended next check');
+        assert.deepStrictEqual(summaryRequest.map(message => message.role), ['system', 'user']);
+        assert.match(summaryRequest[1].content ?? '', /Invalid JSON/);
+        assert.match(summaryRequest[1].content ?? '', /Preserve the intended next check/);
+        assert.throws(() => parseCheckpointSummary('Checkpoint done'));
+        assert.throws(() => parseCheckpointSummary('{"verified_state":"Build passed","constraints":"Read only"}'));
+        assert.strictEqual(parseCheckpointSummary('{"verified_state":"Build passed","constraints":"Read only","next_action":"Inspect tests"}'),
+            'Verified state: Build passed\nConstraints: Read only\nNext action: Inspect tests');
+    });
+
     test('measures the metered request with its tools, caps generation and leaves saved messages alone', async () => {
         type Request = { messages: ChatMessage[]; model: string; tools: { function: { name: string } }[];
             tool_choice: string; content?: string };
         const posted: Request[] = [];
+        let fixturePromptSize = 118000;
         const fixture = createServer(async (request, response) => {
             response.setHeader('Content-Type', 'application/json');
             if (request.url === '/v1/models') {
@@ -52,7 +69,7 @@ suite('Agent context checkpoints', () => {
             if (request.url === '/apply-template') {
                 response.end(JSON.stringify({ prompt: JSON.stringify(body) }));
             } else if (request.url === '/tokenize') {
-                const measured = body.content?.includes('Agent context meter') ? 118100 : 118000;
+                const measured = fixturePromptSize + (body.content?.includes('Agent context meter') ? 100 : 0);
                 response.end(JSON.stringify({ tokens: Array(measured).fill(1) }));
             } else {
                 response.statusCode = 404;
@@ -93,8 +110,23 @@ suite('Agent context checkpoints', () => {
             const handoff = await server.prepareAgentContextTurn(messages, 2, limits, {}, undefined, true);
             assert.strictEqual(handoff.request.tool_choice, 'none');
             assert.deepStrictEqual(handoff.request.tools, []);
-            assert.strictEqual(handoff.request.max_tokens, 512);
+            assert.strictEqual(handoff.request.max_tokens, 1024);
             assert.strictEqual(handoff.checkpointOffered, false);
+
+            fixturePromptSize = 130908;
+            const incident = await server.prepareAgentContextTurn(messages, 3, limits, {}, undefined);
+            assert.strictEqual(incident.promptTokens, 131008);
+            assert.strictEqual(incident.outputTokens, 0,
+                'A request as large as the interrupted Qwen4 prompt leaves no safe output budget');
+
+            fixturePromptSize = 3000;
+            for (const [window, reserve, minimum] of [[8192, 2048, 512], [16384, 4096, 1024]]) {
+                const small = await server.prepareAgentContextTurn(messages, 1,
+                    { maxInputTokens: window, maxOutputTokens: 32768 }, {}, undefined);
+                assert.strictEqual(small.outputTokens, reserve);
+                assert.strictEqual(small.minimumTokens, minimum);
+                assert.match(small.request.messages[1].content ?? '', new RegExp(`Planning reserve: ${reserve} tokens`));
+            }
         } finally {
             await new Promise<void>((resolve, reject) => fixture.close(error => error ? reject(error) : resolve()));
         }
@@ -104,7 +136,7 @@ suite('Agent context checkpoints', () => {
         const original: ChatMessage[] = [{ role: 'user', content: 'original' }];
         const summary: ChatMessage[] = [{ role: 'assistant', content: 'summary' }];
         const logged: string[] = [];
-        const requests: { textOnly: boolean; offerCheckpoint: boolean }[] = [];
+        const requests: { textOnly: boolean; offerCheckpoint: boolean; status: string }[] = [];
         const summaryFocus: string[] = [];
         const session = {
             messages: original, iterations: 7, abortController: new AbortController(),
@@ -121,8 +153,8 @@ suite('Agent context checkpoints', () => {
                     getToolsModelTokenLimits: async () => ({ maxInputTokens: 8192, maxOutputTokens: 4096 }),
                     prepareAgentContextTurn: async (messages: ChatMessage[], _iteration: number,
                         _limits: unknown, _overrides: unknown, _signal: AbortSignal, textOnly: boolean,
-                        offerCheckpoint: boolean) => {
-                        requests.push({ textOnly, offerCheckpoint });
+                        offerCheckpoint: boolean, status: string) => {
+                        requests.push({ textOnly, offerCheckpoint, status });
                         const promptTokens = messages === original ? originalTokens : summarizedTokens;
                         return { promptTokens, outputTokens: 8192 - promptTokens,
                             minimumTokens: textOnly ? 128 : 2048, textOnly, checkpointOffered: offerCheckpoint };
@@ -139,11 +171,13 @@ suite('Agent context checkpoints', () => {
     }
 
     test('lets the model compact early and verifies the new prompt before it continues', async () => {
-        const { agent, session, summary, logged, summaryFocus } = createAgentFixture(4000, 1000);
+        const { agent, session, summary, logged, requests, summaryFocus } = createAgentFixture(4000, 1000);
         const turn = await agent.prepareCheckpointTurn(session, {}, 'Keep test results', false);
         assert.deepStrictEqual(summaryFocus, ['Keep test results']);
         assert.strictEqual(session.messages, summary);
         assert.strictEqual(turn.promptTokens, 1000);
+        assert.strictEqual(turn.checkpointOffered, false);
+        assert.match(requests[requests.length - 1].status, /checkpoint completed/);
         assert.match(logged.join(''), /4000 to 1000 prompt tokens/);
     });
 
@@ -155,7 +189,10 @@ suite('Agent context checkpoints', () => {
         const refused = await agent.prepareCheckpointTurn(session, {}, 'Keep test results', false);
         assert.strictEqual(session.messages, original);
         assert.strictEqual(refused.checkpointOffered, false);
-        assert.deepStrictEqual(requests[requests.length - 1], { textOnly: false, offerCheckpoint: false });
+        const resumed = requests[requests.length - 1];
+        assert.strictEqual(resumed.textOnly, false);
+        assert.strictEqual(resumed.offerCheckpoint, false);
+        assert.match(resumed.status, /kept the original history/);
     });
 
     test('uses text-only handoff when compaction cannot safely make room for another tool turn', async () => {

@@ -22,10 +22,11 @@ import {
     extractRuntimeContextSize,
     isLikelyLlamaCppProvider,
     OpenAICompatibleModel,
+    resolveBoundedMaxOutputTokens,
     resolveModelTokenLimits,
     ResolvedModelTokenLimits,
 } from './language-model-token-limits';
-import { CHECKPOINT_TOOL, CHECKPOINT_TOOL_NAME } from './services/agent-context-checkpoint';
+import { CHECKPOINT_SUMMARY_FORMAT, CHECKPOINT_TOOL, CHECKPOINT_TOOL_NAME, checkpointSummaryMessages } from './services/agent-context-checkpoint';
 
 const STATUS_OK = 200;
 
@@ -664,13 +665,13 @@ export class LlamaServer {
 
     async prepareAgentContextTurn(messages: ChatMessage[], iterations: number, limits: ResolvedModelTokenLimits,
         overrides: AgentRequestOverrides, signal: AbortSignal | undefined, textOnly = false,
-        offerCheckpoint = true): Promise<AgentContextTurn> {
+        offerCheckpoint = true, checkpointStatus = ''): Promise<AgentContextTurn> {
         const details = overrides.model
             ? this.resolveRequestDetails(this.getToolsRequestDetailsFor(overrides.model))
             : this.getToolsRequestDetails();
         const request = this.createToolsRequestPayload([...messages], details.model, true, "", iterations,
             details.endpoint, overrides.tools);
-        if (textOnly) {
+        if (textOnly || request.tools.length === 0) {
             request.tools = [];
             request.tool_choice = 'none';
         }
@@ -678,9 +679,10 @@ export class LlamaServer {
             !request.tools.some(tool => (tool as { function?: { name?: string } })?.function?.name === CHECKPOINT_TOOL_NAME);
         if (checkpointOffered) request.tools.push(CHECKPOINT_TOOL);
 
-        const { maxInputTokens, maxOutputTokens } = limits;
-        const planningReserve = Math.min(maxOutputTokens, 32768);
-        const minimumTokens = Math.min(maxOutputTokens, textOnly ? 128 : 2048);
+        const { maxInputTokens } = limits;
+        const planningReserve = Math.min(32768, resolveBoundedMaxOutputTokens(limits));
+        const minimumTokens = textOnly ? Math.min(128, planningReserve)
+            : Math.max(1, Math.min(2048, Math.floor(planningReserve / 4)));
         const count = async () => {
             const { messages, model, tools, tool_choice } = request;
             const root = Utils.trimTrailingSlash(details.endpoint);
@@ -702,9 +704,9 @@ export class LlamaServer {
         const guidance = textOnly
             ? 'Give a short handoff with the current state and next action.'
             : checkpointOffered
-                ? 'When useful, request_context_checkpoint on its own at a completed step. Include the evidence, decisions and next action to preserve.'
+                ? 'When useful, emit an actual request_context_checkpoint tool call on its own at a completed step. Include the evidence, decisions and next action to preserve.'
                 : 'Keep the next reply within the available space.';
-        const note = `[Agent context]\n${used} ${guidance}`;
+        const note = ['[Agent context]', checkpointStatus, `${used} ${guidance}`].filter(Boolean).join('\n');
         // Keep the changing meter at the tail so the earlier prompt stays cacheable.
         const last = request.messages.length - 1;
         const message = request.messages[last];
@@ -714,7 +716,7 @@ export class LlamaServer {
             request.messages.push({ role: 'user', content: note });
         }
         const promptTokens = await count();
-        const outputTokens = Math.max(0, Math.min(textOnly ? 512 : maxOutputTokens, maxOutputTokens,
+        const outputTokens = Math.max(0, Math.min(textOnly ? 1024 : planningReserve, planningReserve,
             maxInputTokens - promptTokens - DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS));
         request.max_tokens = outputTokens;
         return { request, promptTokens, outputTokens, minimumTokens, checkpointOffered, textOnly };
@@ -1190,9 +1192,9 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         if (isSummarization) {
             request = this.createGetSummaryRequestPayload(messages, model);
             if (overrides?.checkpointSummary) {
+                request.messages = checkpointSummaryMessages(this.filterThoughtFromMsgs(messages), overrides.checkpointSummary.focus);
+                request.response_format = CHECKPOINT_SUMMARY_FORMAT;
                 request.max_tokens = 1024;
-                const focus = overrides.checkpointSummary.focus;
-                if (focus) request.messages[0].content += `\n\nThe agent requested that the handoff preserve: ${focus}`;
             }
             try {
                 this.logApiRequest('TOOLS_SUMMARY', 'POST', uri, `model=${model || 'none'} | ${this.summarizeTemplateMessages(request.messages as unknown[])}`, trace);

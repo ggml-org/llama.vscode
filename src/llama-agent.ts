@@ -18,7 +18,7 @@ import { TOOL_RESULT_END } from './services/agent-log-format';
 import { buildPromptVariables, resolvePromptVariables } from './services/prompt-variables';
 import type { AgentContextTurn, AgentRequestOverrides } from './llama-server';
 import type { RequestDetailsOverride } from './llama-server';
-import { inspectCheckpointCalls } from './services/agent-context-checkpoint';
+import { inspectCheckpointCalls, parseCheckpointSummary } from './services/agent-context-checkpoint';
 
 interface Frontmatter {
   [key: string]: any;
@@ -1236,6 +1236,11 @@ export class LlamaAgent {
 
                     if (contextTurn) {
                         session.lastReqTokens = data.usage?.total_tokens ?? contextTurn.promptTokens;
+                        if (contextTurn.textOnly && (data.truncated || finishReason === 'length')) {
+                            const message = 'The handoff reached the output limit. The last complete turn was preserved.';
+                            this.prepareSessionStopForSession(session, message);
+                            return message;
+                        }
                         const calls = data.choices[0].message.tool_calls ?? [];
                         const decision = inspectCheckpointCalls(calls, contextTurn.checkpointOffered,
                             finishReason, data.truncated);
@@ -1746,11 +1751,12 @@ export class LlamaAgent {
         focus: string | undefined, textOnly: boolean): Promise<AgentContextTurn> {
         const server = this.app.llamaServer;
         const limits = await server.getToolsModelTokenLimits(session.profile?.model, true);
-        const prepare = (handoff: boolean, offerCheckpoint = true) => server.prepareAgentContextTurn(
+        const prepare = (handoff: boolean, offerCheckpoint = true, checkpointStatus = '') => server.prepareAgentContextTurn(
             session.messages, session.iterations, limits, overrides, session.abortController.signal,
-            handoff, offerCheckpoint);
+            handoff, offerCheckpoint, checkpointStatus);
         let turn = await prepare(textOnly);
         const needsCompaction = turn.outputTokens < turn.minimumTokens;
+        let checkpointStatus = '';
         if (!textOnly && (focus !== undefined || (needsCompaction && this.app.configuration.chats_summarize_old_msgs))) {
             const original = session.messages;
             let accepted = false;
@@ -1758,8 +1764,10 @@ export class LlamaAgent {
                 if (await this.summarizeForSession(session, { focus: focus ?? '' })) {
                     const compacted = await prepare(false);
                     if (compacted.promptTokens < turn.promptTokens && !session.abortController.signal.aborted) {
+                        checkpointStatus = 'The context checkpoint completed. Continue the pending task from the continuity brief.';
+                        const resumed = await prepare(false, false, checkpointStatus);
                         session.logDestination.append(`Context checkpoint compacted ${turn.promptTokens} to ${compacted.promptTokens} prompt tokens.  \n`);
-                        turn = compacted;
+                        turn = resumed;
                         accepted = true;
                     }
                 }
@@ -1767,13 +1775,14 @@ export class LlamaAgent {
                 if (!accepted) session.messages = original;
             }
             if (!accepted && focus !== undefined) {
+                checkpointStatus = 'The checkpoint kept the original history because it could not produce a smaller prompt.';
                 session.logDestination.append('Context checkpoint kept the original history. No smaller prompt was produced.  \n');
-                if (!needsCompaction) turn = await prepare(false, false);
+                if (!needsCompaction) turn = await prepare(false, false, checkpointStatus);
             }
         }
         if (!turn.textOnly && turn.outputTokens < turn.minimumTokens) {
             session.logDestination.append('Context is tight. Asking for a short handoff with tools disabled.  \n');
-            turn = await prepare(true);
+            turn = await prepare(true, false, checkpointStatus);
         }
         return turn;
     }
@@ -1887,7 +1896,8 @@ export class LlamaAgent {
             throw Error('Context checkpoint summary was truncated');
         }
         
-        return data?.choices[0]?.message?.content?.trim();
+        const summary = data.choices[0].message.content.trim();
+        return checkpointSummary ? parseCheckpointSummary(summary) : summary;
     }
 
     /**

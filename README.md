@@ -160,7 +160,10 @@ and can call `request_context_checkpoint` with a short handoff describing what
 to preserve. The usage note stays at the end of each request so earlier tokens
 can be reused from the cache. The extension verifies the model's runtime context
 and checks the rendered request, including tool schemas, before generating. A
-checkpoint keeps the original context until a smaller request has been measured.
+checkpoint requires a brief with verified state, constraints and a next action.
+The original context is kept until a smaller request has been measured. The
+next turn gets an explicit completion notice before it can request another checkpoint.
+The planning reserve is at most a quarter of the context, capped at 32K tokens.
 When there is too little room for another tool turn, the agent can give a short
 text handoff. Incomplete tool-call batches are discarded before any tool runs.
 
