@@ -4,9 +4,9 @@ import { Application } from "../application";
 import { IAddStrategy, LlmModel, ModelTypeDetails } from "../types";
 import { Utils } from "../utils";
 import * as axios from "axios";
-import { OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
+import { ModelType, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
 import { ServiceUtils } from "./service-utils";
-import { formatOpenAiCompModelItem, OpenAiCompModel } from "./openai-comp-model-item";
+import { formatOpenAiCompModelItem, OpenAiCompModel, supportsCheaperInferenceModel } from "./openai-comp-model-item";
 
 export class OpenAiCompModelStrategy implements IAddStrategy {
     private app: Application;
@@ -21,12 +21,15 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara]);
         this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer]);
+        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.CheaperInference]);
     }
 
     add = async (details: ModelTypeDetails): Promise<void> => {
         const modelType = SETTING_TO_MODEL_TYPE[details.modelsListSettingName];
         const openAiCompProviders: QuickPickItem[] = [];
         for (const [key, value] of Object.entries(OPENAI_COMP_PROVIDERS)) {
+                // Completion models need llama.cpp's /infill endpoint.
+                if (key === OpenAiProvidersKeys.CheaperInference && modelType === ModelType.Completion) continue;
                 openAiCompProviders.push({
                     label: key,
                     description: value
@@ -55,7 +58,11 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
 
     addModleFromEndpoint = async (endpoint: string, isKeyRequired: boolean, providerName: string, details: ModelTypeDetails, selectTempModel: boolean = false) => {
         const providerModels: QuickPickItem[] = [];
-        const models = await this.getModels(endpoint, isKeyRequired);
+        const catalog = await this.getModels(endpoint, isKeyRequired);
+        const modelType = details.modelType ?? SETTING_TO_MODEL_TYPE[details.modelsListSettingName];
+        const models = providerName === OpenAiProvidersKeys.CheaperInference
+            ? catalog.filter(model => supportsCheaperInferenceModel(model, modelType))
+            : catalog;
         let selModel: vscode.QuickPickItem | undefined;
         let modelsAvailable = true;
         if (models.length == 0) {
@@ -111,10 +118,11 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
                 let result = await vscode.window.showInputBox({
                     placeHolder: 'Enter your api key for ' + endpoint,
                     prompt: 'your api key for ' + endpoint,
+                    password: true,
                     value: ''
                 });
                 apiKey = result ? result.trim() : '';
-                apiKey = result ? result.trim() : '';
+                if (!apiKey && endpoint === OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.CheaperInference]) return [];
                 if (apiKey) {
                     this.app.persistence.setApiKey(endpoint ?? "", apiKey);
                     vscode.window.showInformationMessage("Your API key for " + endpoint + " was saved.")

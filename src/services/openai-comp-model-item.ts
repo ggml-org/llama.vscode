@@ -1,14 +1,30 @@
 import type { QuickPickItem } from "vscode";
+import { ModelType } from "../constants";
 
 export interface OpenAiCompModel {
     id: string;
     name?: string | null;
     description?: string | null;
     context_length?: number | string | null;
+    supported_endpoints?: string[];
+    features?: string[];
+    capabilities?: { streaming?: boolean };
     pricing?: {
         prompt?: number | string | null;
         completion?: number | string | null;
     } | null;
+}
+
+// Cheaper Inference returns a mixed catalog, including media and Responses-only models.
+export function supportsCheaperInferenceModel(model: OpenAiCompModel, type: ModelType): boolean {
+    const endpoints = model.supported_endpoints;
+    if (!Array.isArray(endpoints)) return false;
+    if (type === ModelType.Embeddings) return endpoints.includes("/v1/embeddings");
+    if (!endpoints.includes("/v1/chat/completions")) return false;
+    if (type === ModelType.Tools) {
+        return model.capabilities?.streaming === true && Array.isArray(model.features) && model.features.includes("tool-use");
+    }
+    return type === ModelType.Chat;
 }
 
 function pricePerMillion(value: number | string | null | undefined): string | undefined {
