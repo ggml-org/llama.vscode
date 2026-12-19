@@ -1094,6 +1094,7 @@ export class LlamaAgent {
         
         // Flush initial log (UiLogDestination does this automatically on append)
         session.logDestination.append("");
+        let previousMissingEdit: string | undefined;
         
         try {
             while (session.iterations < this.app.configuration.tools_max_iterations){
@@ -1237,7 +1238,20 @@ export class LlamaAgent {
                     if (!toolCallsOk) {
                         return "agent stopped by preToolUse hook";
                     }
-                
+
+                    const calls = data.choices[0].message.tool_calls;
+                    const result = session.messages[session.messages.length - 1];
+                    const missingEdit = calls?.length === 1 && calls[0].function.name === 'edit_file' &&
+                        result?.role === 'tool' && result.tool_call_id === calls[0].id &&
+                        Utils.isMissingEditTarget(result.content) ? result.content : undefined;
+                    if (missingEdit && missingEdit === previousMissingEdit && !session.inSessionPending) {
+                        session.response = 'Stopped after edit_file tried twice to edit the same missing file. ' +
+                            'To resume, create the destination with search set to "" and put the full file in replace.';
+                        session.logDestination.append(session.response + '  \n');
+                        break;
+                    }
+                    previousMissingEdit = session.inSessionPending ? undefined : missingEdit;
+
                     // Hand every queued text to the model now - "Send to session"
                     // promises delivery at the earliest possible moment, i.e. right
                     // after this answer and the tool calls it asked for.
@@ -1854,7 +1868,7 @@ export class LlamaAgent {
                                     let changedFile = commandDescription;
                                     if (changedFile.startsWith(TOOLS_DESC.prefixMultiEditFile)) changedFile = changedFile.slice(TOOLS_DESC.prefixMultiEditFile.length);
                                     if (changedFile.startsWith(TOOLS_DESC.prefixEditFile)) changedFile = changedFile.slice(TOOLS_DESC.prefixEditFile.length);
-                                    session.changedFiles.add(changedFile);
+                                    if (!Utils.isMissingEditTarget(commandOutput)) session.changedFiles.add(changedFile);
                                     if (commandOutput != UI_TEXT_KEYS.fileUpdated){    
                                         session.logDestination.append(commandOutput + "\n\n");
                                     }   
