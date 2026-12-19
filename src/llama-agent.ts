@@ -1191,7 +1191,7 @@ export class LlamaAgent {
                         }, 
                         session.abortController?.signal, 
                         imageToSend,
-                        audioToSend, // DAA: check correct order (signature)
+                        audioToSend,
                         session.iterations,
                         this.buildSessionOverrides(session)
                     );
@@ -1202,6 +1202,7 @@ export class LlamaAgent {
                         this.app.telegramBot.sendResponse(deltaBuffer); 
                     }
                     if (session.contextImage) session.sentContextImages.push(session.contextImage);
+                    if (session.contextAudio) session.sentContextAudios.push(session.contextAudio);
                     
                     if (!data) {
                         this.app.logger.addEventLog('AGENT', 'NO_RESPONSE', `iteration=${session.iterations}`);

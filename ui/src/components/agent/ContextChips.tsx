@@ -79,15 +79,15 @@ const ContextChips: React.FC<ContextChipsProps> = ({
       )}
       
       {audioPath && (
-        <div className="context-chip image" key={audioPath}>
+        <div className="context-chip audio" key={audioPath}>
           <ImageIcon />
           <span className="chip-label" title={audioPath}>{audioName(audioPath)}</span>
           <button
             type="button"
             className="chip-remove"
             onClick={() => onRemoveAudio(audioPath)}
-            title="Remove image from context"
-            aria-label="Remove image from context"
+            title="Remove audio from context"
+            aria-label="Remove audio from context"
           >
             <CloseIcon />
           </button>

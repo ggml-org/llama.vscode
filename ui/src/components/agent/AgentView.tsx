@@ -929,7 +929,7 @@ const AgentView: React.FC<AgentViewProps> = ({
               onOpenContextFile={(fileLongName: string) => vscode.postMessage({ command: 'openContextFile', fileLongName })}
               onRemoveContextFile={(fileLongName: string) => vscode.postMessage({ command: 'removeContextProjectFile', fileLongName })}
               onRemoveContextImage={(img: string) => vscode.postMessage({ command: 'removeContextProjectImage', image: img })}
-              onRemoveContextAudio={(img: string) => vscode.postMessage({ command: 'removeContextProjectAudio', image: img })}
+              onRemoveContextAudio={(audio: string) => vscode.postMessage({ command: 'removeContextProjectAudio', audio: audio })}
               textareaRef={textareaRef}
             />
 

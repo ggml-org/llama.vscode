@@ -342,8 +342,6 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
     showEnvView = async (message: any, webviewView: vscode.WebviewView) => {
         this.showEnvViewInUi();
     }
-
-    
     
     showAgentView = async (message: any, webviewView: vscode.WebviewView) => {
         this.showAgentViewInUi();

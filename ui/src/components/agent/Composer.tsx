@@ -198,9 +198,7 @@ const Composer: React.FC<ComposerProps> = ({
           </button>
 
           <button type="button" className="tool-btn" onClick={onAddAudio} title="Select a WAV audio file" >
-            <PlusIcon />
-            {/* <span className="tool-btn-key">WAV</span> */}
-            <span className="tool-btn-label">.wav</span>
+            <span className="tool-btn-wav">.wav</span>
           </button>
 
           <button type="button" className="tool-btn" onClick={onConfigureTools} title="Select the tools available to the agent">
