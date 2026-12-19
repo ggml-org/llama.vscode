@@ -21,6 +21,7 @@ interface BM25Stats {
 }
 
 export class Utils {
+    private static readonly MISSING_EDIT_TARGET = 'Error: Cannot edit non-existent file ';
     static MSG_NO_USER_PERMISSION = "The user doesn't give a permission to execute the request!";
     static EMPTY_CHAT = {name: "", id: ""}
 
@@ -33,6 +34,9 @@ export class Utils {
      */
     static isNoUserPermission = (toolOutput: unknown): boolean =>
         typeof toolOutput === 'string' && toolOutput.startsWith(Utils.MSG_NO_USER_PERMISSION);
+
+    static isMissingEditTarget = (toolOutput: unknown): toolOutput is string =>
+        typeof toolOutput === 'string' && toolOutput.startsWith(Utils.MISSING_EDIT_TARGET);
 
     static getLeadingSpaces = (input: string): string => {
         // Match the leading spaces using a regular expression
@@ -473,7 +477,9 @@ export class Utils {
 
             // --- 6. Edit mode ---
             if (!fileExists) {
-                return `Error: Cannot edit non-existent file "${absolutePath}". To create it, set search to an empty string.`;
+                return `${Utils.MISSING_EDIT_TARGET}${JSON.stringify(absolutePath)}. ` +
+                    'To create it, call edit_file with search set to "" and replace set to the complete new file. ' +
+                    'If moving content, create the destination first, then edit the source in a separate call.';
             }
 
             // --- 7. Staleness check (recommended addition) ---

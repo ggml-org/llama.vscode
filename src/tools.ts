@@ -1194,11 +1194,11 @@ export class Tools {
                                 "type": "string",
                             },
                             "search": {
-                                "description": `The exact text to find and replace. Must be non-empty for edits. search should be EXACT MATCH, including spaces tabs, etc.`,
+                                "description": 'For a new file, pass exactly "". For an existing file, pass the exact text to replace, including whitespace.',
                                 "type": "string",
                             },
                             "replace": {
-                                "description": `The new content to insert. Can be an empty string to delete the search block.`,
+                                "description": 'For a new file, pass its complete contents. For an existing file, pass the replacement text or "" to delete the matched block.',
                                 "type": "string",
                             },
                             "replace_all": {
