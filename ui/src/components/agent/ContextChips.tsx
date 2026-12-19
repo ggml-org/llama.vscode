@@ -34,7 +34,7 @@ const ContextChips: React.FC<ContextChipsProps> = ({
   onRemoveImage,
   onRemoveAudio
 }) => {
-  if (contextFiles.size === 0 && !imagePath) return null;
+  if (contextFiles.size === 0 && !imagePath && !audioPath) return null;
 
   return (
     <div className="context-chips">

@@ -542,7 +542,6 @@ export class LlamaServer {
         };
     }
 
-    // DAA: Audio input
     private buildToolsMessages(messages: ChatMessage[], imagePath = "", audioPath = "") {
         let filteredMsgs = this.filterThoughtFromMsgs(messages);
 
@@ -577,8 +576,6 @@ export class LlamaServer {
                 filteredMsgs.push(imageMessage);
             }
         }
-        // else - DAA: one or the other? allowing both..
-        // DAA: existing image block unchanged... treat audio now
         if (audioPath && fs.existsSync(audioPath)) {
             let audioType = "";
             for (const suffix in SUPPORTED_AUDIO_FILE_EXTS) {
@@ -593,7 +590,7 @@ export class LlamaServer {
                 const audioMessage = {
                     role: 'user',
                     content: [
-                        { type: 'text', text: 'Here is an audio for context:' },
+                        { type: 'text', text: 'Here is an attached audio file (.wav):' },
                         {
                             type: 'input_audio',
                             input_audio: {

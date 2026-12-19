@@ -483,7 +483,7 @@ export const SUPPORTED_IMG_FILE_EXTS: { [key: string]: string } = {
     '.webp': 'image/webp'
 } as const;
 
-// DAA: Audio tested succesfully with llama.cpp was .wav. add more later
+// Audio tested succesfully with llama.cpp was .wav. add more later
 export const SUPPORTED_AUDIO_FILE_EXTS: { [key: string]: string } = {
     '.wav': 'audio/wav',
 } as const;

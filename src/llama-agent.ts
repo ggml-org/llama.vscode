@@ -581,7 +581,6 @@ export class LlamaAgent {
         this.sentContextFiles.clear();
         this.contextImage = "";
         this.sentContextImages = [];
-        // DAA: audio
         this.contextAudio = "";
         this.sentContextAudios = [];
         // Nothing references the imported drop files any more; remove the copies.
@@ -609,14 +608,18 @@ export class LlamaAgent {
     }
 
     selectAudioFile = async (): Promise<string> => {
+        // Single type .wav for now
         const audioTypes = Object.keys(SUPPORTED_AUDIO_FILE_EXTS).map(k => k.replace('.', ''));
         const uris = await vscode.window.showOpenDialog({
             canSelectMany: false,
             openLabel: 'Select .wav File',
             filters: { 'Audio Files': audioTypes },
         });
-        if (!uris || uris.length === 0) return "";
-        return uris[0].fsPath;
+        
+        if (!uris || uris.length === 0) 
+            return "";
+
+        return  uris[0].fsPath;
     }
 
     selectImageFile = async (): Promise<string> => {
@@ -844,7 +847,7 @@ export class LlamaAgent {
     }
 
     public async summarizeToFitCurrentBudget(newMessage: ChatMessage = {role:"user", content:""}, imagePath = "", audioPath = ""): Promise<boolean> {
-        // DAA: Easy way <-> improve
+        // Audio Fork/PR: Only one multimodal media slot considered. Main branch already does this for image.
         const contentPath = imagePath == "" ? audioPath : imagePath;
         if (!this.app.configuration.chats_summarize_old_msgs) {
             return false;
