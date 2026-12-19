@@ -440,10 +440,13 @@ export enum OpenAiProvidersKeys {
   Straitly = 'Straitly...',
   Bf16 = 'bf16.ai...',
   Infer = 'Infer...',
+  RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
 export const IS_LLAMA_APP_SUPPORTED = process.platform === 'win32' || process.platform === 'darwin';
+// The "Rapid-MLX" provider (local MLX server, Apple Silicon) is available only on macOS.
+export const IS_RAPID_MLX_SUPPORTED = process.platform === 'darwin';
 
 export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   ...(IS_LLAMA_APP_SUPPORTED ? { [OpenAiProvidersKeys.LlamaApp]: "http://localhost:9931" } : {}),
@@ -473,6 +476,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
   [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
+  ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
