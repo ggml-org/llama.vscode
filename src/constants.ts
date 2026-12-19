@@ -483,6 +483,11 @@ export const SUPPORTED_IMG_FILE_EXTS: { [key: string]: string } = {
     '.webp': 'image/webp'
 } as const;
 
+// DAA: Audio tested succesfully with llama.cpp was .wav. add more later
+export const SUPPORTED_AUDIO_FILE_EXTS: { [key: string]: string } = {
+    '.wav': 'audio/wav',
+} as const;
+
 // Text file extensions the agent can read as context. Mirrors
 // ALLOWED_DROP_EXTENSIONS in ui/src/utils/dropFiles.ts and is used to build the
 // filters of the "choose a file" dialog that replaces VS Code internal drags

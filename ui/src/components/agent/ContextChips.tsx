@@ -4,9 +4,11 @@ import { CloseIcon, FileIcon, ImageIcon } from '../common/Icons';
 interface ContextChipsProps {
   contextFiles: Map<string, string>;
   imagePath: string;
+  audioPath: string;
   onOpenFile: (fileLongName: string) => void;
   onRemoveFile: (fileLongName: string) => void;
   onRemoveImage: (imagePath: string) => void;
+  onRemoveAudio: (audioPath: string) => void;
 }
 
 const IMAGE_NAME_REGEX = /[\\/]([^\\/]+)$/;
@@ -16,14 +18,21 @@ const imageName = (imagePath: string): string => {
   return match ? match[1] : imagePath;
 };
 
+const audioName = (audioPath: string): string => {
+  const match = IMAGE_NAME_REGEX.exec(audioPath);
+  return match ? match[1] : audioPath;
+};
+
 // One chip style for every kind of context (file / image). The label is the
 // short name, the full path is only exposed through `title`.
 const ContextChips: React.FC<ContextChipsProps> = ({
   contextFiles,
   imagePath,
+  audioPath,
   onOpenFile,
   onRemoveFile,
-  onRemoveImage
+  onRemoveImage,
+  onRemoveAudio
 }) => {
   if (contextFiles.size === 0 && !imagePath) return null;
 
@@ -61,6 +70,22 @@ const ContextChips: React.FC<ContextChipsProps> = ({
             type="button"
             className="chip-remove"
             onClick={() => onRemoveImage(imagePath)}
+            title="Remove image from context"
+            aria-label="Remove image from context"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+      )}
+      
+      {audioPath && (
+        <div className="context-chip image" key={audioPath}>
+          <ImageIcon />
+          <span className="chip-label" title={audioPath}>{audioName(audioPath)}</span>
+          <button
+            type="button"
+            className="chip-remove"
+            onClick={() => onRemoveAudio(audioPath)}
             title="Remove image from context"
             aria-label="Remove image from context"
           >
