@@ -920,7 +920,6 @@ export class LlamaServer {
                 countTokensUrl,
                 {
                     model: requestDetails?.model ?? this.app.configuration.ai_model,
-                    system: "",
                     messages: messages,
 
                 },
