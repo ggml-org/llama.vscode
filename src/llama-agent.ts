@@ -609,11 +609,11 @@ export class LlamaAgent {
     }
 
     selectAudioFile = async (): Promise<string> => {
-        const fileTypes = Object.keys(SUPPORTED_AUDIO_FILE_EXTS).map(k => k.replace('.', ''));
+        const audioTypes = Object.keys(SUPPORTED_AUDIO_FILE_EXTS).map(k => k.replace('.', ''));
         const uris = await vscode.window.showOpenDialog({
             canSelectMany: false,
-            openLabel: 'Select Audio',
-            filters: { 'Audio Files': fileTypes },
+            openLabel: 'Select .wav File',
+            filters: { 'Audio Files': audioTypes },
         });
         if (!uris || uris.length === 0) return "";
         return uris[0].fsPath;

@@ -542,49 +542,43 @@ export class LlamaServer {
         };
     }
 
-    // private buildToolsMessages(messages: ChatMessage[], imagePath = "") {
-    //     let filteredMsgs = this.filterThoughtFromMsgs(messages);
-
-    //     if (imagePath && fs.existsSync(imagePath)) {
-
-    //         let imgType = "";
-    //         for (const suffix in SUPPORTED_IMG_FILE_EXTS){
-    //             if (imagePath.endsWith(suffix)) {
-    //                 imgType = SUPPORTED_IMG_FILE_EXTS[suffix];
-    //                 break;
-    //             }
-    //         }
-    //         if (imgType) {
-    //             const imageBuffer = fs.readFileSync(imagePath);
-    //             const base64Image = imageBuffer.toString('base64');
-    //             const imageMessage = {
-    //                 role: 'user',
-    //                 content: [
-    //                     {
-    //                         type: 'text',
-    //                         text: 'Here is an image for context:'
-    //                     },
-    //                     {
-    //                         type: 'image_url',
-    //                         image_url: {
-    //                             url: `data:${imgType};base64,${base64Image}`
-    //                         }
-    //                     }
-    //                 ]
-    //             };
-    //             filteredMsgs = filteredMsgs as any[];
-    //             filteredMsgs.push(imageMessage);
-    //         }
-    //     }
-
-    //     return filteredMsgs;
-    // }
-
     // DAA: Audio input
     private buildToolsMessages(messages: ChatMessage[], imagePath = "", audioPath = "") {
         let filteredMsgs = this.filterThoughtFromMsgs(messages);
 
-        // existing image block unchanged...
+        if (imagePath && fs.existsSync(imagePath)) {
+
+            let imgType = "";
+            for (const suffix in SUPPORTED_IMG_FILE_EXTS){
+                if (imagePath.endsWith(suffix)) {
+                    imgType = SUPPORTED_IMG_FILE_EXTS[suffix];
+                    break;
+                }
+            }
+            if (imgType) {
+                const imageBuffer = fs.readFileSync(imagePath);
+                const base64Image = imageBuffer.toString('base64');
+                const imageMessage = {
+                    role: 'user',
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'Here is an image for context:'
+                        },
+                        {
+                            type: 'image_url',
+                            image_url: {
+                                url: `data:${imgType};base64,${base64Image}`
+                            }
+                        }
+                    ]
+                };
+                filteredMsgs = filteredMsgs as any[];
+                filteredMsgs.push(imageMessage);
+            }
+        }
+        // else - DAA: one or the other? allowing both..
+        // DAA: existing image block unchanged... treat audio now
         if (audioPath && fs.existsSync(audioPath)) {
             let audioType = "";
             for (const suffix in SUPPORTED_AUDIO_FILE_EXTS) {
@@ -614,6 +608,7 @@ export class LlamaServer {
             }
         }
 
+        // keep returning filteredMsgs like we did before Audio
         return filteredMsgs;
     }
 
