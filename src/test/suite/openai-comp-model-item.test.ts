@@ -53,7 +53,7 @@ suite("OpenAI-compatible model picker", () => {
     });
 
     test("keeps key-only discovery independent of model filtering", () => {
-        for (const key of [OpenAiProvidersKeys.ApiRoute, OpenAiProvidersKeys.Infer]) {
+        for (const key of [OpenAiProvidersKeys.ApiRoute, OpenAiProvidersKeys.Infer, OpenAiProvidersKeys.WorldRouter]) {
             assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], { requireKey: true });
         }
         assert.strictEqual(OPENAI_COMP_DISCOVERY["https://example.invalid"], undefined);
@@ -80,6 +80,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
 
+    test("registers WorldRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.WorldRouter], "https://inference-api.worldrouter.ai");
+    });
+      
     test("registers Morse without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Morse], "https://inference.trymorse.ai");
     });
