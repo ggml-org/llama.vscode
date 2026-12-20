@@ -1,8 +1,8 @@
 /// <reference types="mocha" />
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import { OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
-import { formatOpenAiCompModelItem } from "../../services/openai-comp-model-item";
+import { ModelType, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
+import { formatOpenAiCompModelItem, supportsCheaperInferenceModel } from "../../services/openai-comp-model-item";
 
 suite("OpenAI-compatible model picker", () => {
     test("registers API Route without a duplicate API version segment", () => {
@@ -145,6 +145,31 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.label, "Smart Router (Highest tool & code adherence)");
         assert.strictEqual(item.description, "1048576 context");
         assert.strictEqual(item.detail, "bf16/auto:coding");
+    });
+
+    test("uses the Cheaper Inference host for discovery and keeps the returned model ID", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.CheaperInference];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.cheaperinference.com/v1/models");
+        const item = formatOpenAiCompModelItem({ id: "gpt-5.4-mini" });
+        assert.strictEqual(item.label, "gpt-5.4-mini");
+        assert.strictEqual(item.detail, "gpt-5.4-mini");
+    });
+
+    test("filters Cheaper Inference by the requested endpoint and agent capabilities", () => {
+        const chat = { id: "chat", supported_endpoints: ["/v1/chat/completions"] };
+        const tools = { ...chat, id: "tools", features: ["tool-use"], capabilities: { streaming: true } };
+        const catalog = [
+            chat, tools,
+            { ...tools, id: "nonstreaming", capabilities: { streaming: false } },
+            { id: "embed", supported_endpoints: ["/v1/embeddings"] },
+            { id: "responses", supported_endpoints: ["/v1/responses"] },
+            { id: "unknown" },
+        ];
+        const ids = (type: ModelType) => catalog.filter(m => supportsCheaperInferenceModel(m, type)).map(m => m.id);
+        assert.deepStrictEqual(ids(ModelType.Chat), ["chat", "tools", "nonstreaming"]);
+        assert.deepStrictEqual(ids(ModelType.Tools), ["tools"]);
+        assert.deepStrictEqual(ids(ModelType.Embeddings), ["embed"]);
+        assert.deepStrictEqual(ids(ModelType.Completion), []);
     });
 
     test("registers Infer without a duplicate API version segment", () => {
