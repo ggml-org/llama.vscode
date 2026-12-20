@@ -2,7 +2,6 @@ import React, { useLayoutEffect, useRef } from 'react';
 import ContextChips from './ContextChips';
 import PermissionsModeButton from './PermissionsModeButton';
 import { isTriggerPosition, PickerTrigger, replaceRange } from '../../utils/pickerItems';
-import AudioAttachmentButton from '../../utils/AudioAttachmentButton';
 import { DEFAULT_PERMISSIONS_MODES, PermissionsMode, PermissionsModeInfo } from '../../utils/permissionsMode';
 import { ImageIcon, QueueIcon, SendIcon, StopIcon, WrenchIcon, PlusIcon } from '../common/Icons';
 
