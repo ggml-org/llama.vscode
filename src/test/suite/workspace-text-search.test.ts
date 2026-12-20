@@ -532,6 +532,27 @@ suite('Workspace Text Search ignore files', () => {
     });
 });
 
+suite('Workspace Text Search line endings', () => {
+    test('matches anchored lines with mixed CRLF and LF without trimming spaces', async () => {
+        const { result } = await run(
+            { [absolute('mixed.ts')]: 'first\r\nneedle\r\nneedle \r\nneedle\nneedle' },
+            { regex: '^needle$' }
+        );
+        assert.strictEqual(result.matches, 3);
+        assert.strictEqual(result.text, '\nmixed.ts:2: needle\nmixed.ts:4: needle\nmixed.ts:5: needle');
+    });
+
+    test('keeps carriage returns out of matching lines in a dirty CRLF buffer', async () => {
+        const file = absolute('open.ts');
+        const { result } = await run(
+            { [file]: 'stale\n' },
+            { regex: 'needle' },
+            { dirty: { [file]: 'first\r\n  needle  \r\nlast' } }
+        );
+        assert.strictEqual(result.text, '\nopen.ts:2:   needle  ');
+    });
+});
+
 suite('Workspace Text Search unsaved documents', () => {
     test('searches the in-memory text of a dirty document', async () => {
         const file = absolute('open.ts');

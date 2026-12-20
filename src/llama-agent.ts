@@ -14,6 +14,7 @@ import { PREDEFINED_LISTS } from "./lists";
 import { isAxiosError } from "axios";
 import { describeAgentCommandProfile, ResolvedAgentCommandProfile } from './services/agent-command-profile';
 import { resolveToolRoute } from './services/tool-routing';
+import { TOOL_RESULT_END } from './services/agent-log-format';
 import { buildPromptVariables, resolvePromptVariables } from './services/prompt-variables';
 import type { AgentRequestOverrides } from './llama-server';
 import type { RequestDetailsOverride } from './llama-server';
@@ -80,6 +81,14 @@ export class UiLogDestination implements LogDestination {
         if (deliver || !this.spinnerTimer) this.flushToUi();
     }
     
+    appendToolResult(delta: string): void {
+        if (this.parent.isTelegramBotRequest()) {
+            this.parent.app.telegramBot.sendResponse(delta);
+        }
+        this.parent.logText += delta + TOOL_RESULT_END + "\n";
+        this.flushToUi();
+    }
+
     getContents(): string {
         return this.parent.logText;
     }
@@ -234,6 +243,24 @@ const escapeMarkdownLinkText = (text: string): string =>
 // such as "C:\Users" would be read as an escape sequence.
 const escapeMarkdownLinkTitle = (text: string): string =>
     text.replace(/\r?\n/g, ' ').replace(/[\\"]/g, (match) => '\\' + match);
+
+export function splitHistoryForSummary(
+    messages: ChatMessage[],
+    keep: number,
+    systemCount: number
+): { oldMessages: ChatMessage[]; recentMessages: ChatMessage[] } {
+    if (keep <= 0) {
+        return { oldMessages: [], recentMessages: messages.slice(systemCount) };
+    }
+    let splitIndex = Math.max(systemCount, messages.length - keep);
+    while (splitIndex > systemCount && splitIndex < messages.length && messages[splitIndex].role === 'tool') {
+        splitIndex--;
+    }
+    return {
+        oldMessages: messages.slice(systemCount, splitIndex),
+        recentMessages: messages.slice(splitIndex),
+    };
+}
 
 export class LlamaAgent {
     public app: Application
@@ -753,12 +780,12 @@ export class LlamaAgent {
             return false; // Not enough messages to summarize
         }
 
-        // Preserve system messages and recent messages
+        // Preserve system messages and recent messages without splitting a tool-call step
         const systemMessages = this.messages.filter(m => m.role === 'system');
-        const recentMessages = this.messages.slice(-this.app.configuration.chats_msgs_keep);
-        const oldMessages = this.messages.slice(
-            systemMessages.length, 
-            -this.app.configuration.chats_msgs_keep
+        const { oldMessages, recentMessages } = splitHistoryForSummary(
+            this.messages,
+            this.app.configuration.chats_msgs_keep,
+            systemMessages.length
         );
 
         if (oldMessages.length === 0) {
@@ -1686,23 +1713,29 @@ export class LlamaAgent {
         );
 
         let summarizedAny = false;
+        let previousPromptTokens = Infinity;
         while (true) {
-            let newTokens: number | undefined = undefined;
-            let promptTokens: number = 0;
-            if (!summarizedAny) {
-                newTokens = await this.app.llamaServer.countToolsPromptTokens([session.newMessage], session.contextImage, this.getSessionRequestDetails(session));
-                if (newTokens === undefined) newTokens = this.app.llamaServer.estimateToolsRequestTokens(session.newMessage);
-                promptTokens = session.lastReqTokens + newTokens; 
-            } else {
-                let tokensAfterSummarize = await this.app.llamaServer.countToolsPromptTokens(session.messages, session.contextImage, this.getSessionRequestDetails(session));
-                if (tokensAfterSummarize === undefined) tokensAfterSummarize = this.app.llamaServer.estimateToolsRequestTokens(session.messages);
-                promptTokens = tokensAfterSummarize;
-                session.lastReqTokens = tokensAfterSummarize;
+            // The user message is already in session.messages. Count the whole
+            // live history on every iteration: lastReqTokens is a snapshot from
+            // the start of the run and misses later tool results and reminders.
+            let promptTokens = await this.app.llamaServer.countToolsPromptTokens(
+                session.messages, session.contextImage, this.getSessionRequestDetails(session)
+            );
+            if (promptTokens === undefined) {
+                promptTokens = this.app.llamaServer.estimateToolsRequestTokens(session.messages);
             }
+            session.lastReqTokens = promptTokens;
             
             if (promptTokens <= maxPromptTokens) {
                 return summarizedAny;
             }
+
+            // A large retained message or an unhelpful summary can leave the
+            // prompt over budget. Do not summarize the same tail indefinitely.
+            if (promptTokens >= previousPromptTokens) {
+                return summarizedAny;
+            }
+            previousPromptTokens = promptTokens;
 
             const summarized = await this.summarizeForSession(session);
             if (!summarized) {
@@ -1721,12 +1754,12 @@ export class LlamaAgent {
             return false;
         }
 
-        // Preserve system messages and recent messages
+        // Preserve system messages and recent messages without splitting a tool-call step
         const systemMessages = session.messages.filter(m => m.role === 'system');
-        const recentMessages = session.messages.slice(-this.app.configuration.chats_msgs_keep);
-        const oldMessages = session.messages.slice(
-            systemMessages.length, 
-            -this.app.configuration.chats_msgs_keep
+        const { oldMessages, recentMessages } = splitHistoryForSummary(
+            session.messages,
+            this.app.configuration.chats_msgs_keep,
+            systemMessages.length
         );
 
         if (oldMessages.length === 0) {
@@ -1849,7 +1882,14 @@ export class LlamaAgent {
                         session.logDestination.append("Error during the execution of tool " + oneToolCall.function.name + ": " + error + "\n\n");
                     }
 
-                    if (this.app.configuration.tools_log_calls) session.logDestination.append("result:  \n" + commandOutput + "  \n");
+                    if (this.app.configuration.tools_log_calls) {
+                        const resultLog = "result:  \n" + commandOutput + "  \n";
+                        if (session.logDestination instanceof UiLogDestination) {
+                            session.logDestination.appendToolResult(resultLog);
+                        } else {
+                            session.logDestination.append(resultLog);
+                        }
+                    }
                     session.messages.push({           
                                 "role": "tool",
                                 "tool_call_id": oneToolCall.id,

@@ -148,6 +148,12 @@ The extension includes Llama Agent
 2. Select Env with an agent if you haven't done it before. 
 3. Write a query and attach files with the @ button if needed
 
+When `llama-vscode.chats_summarize_old_msgs` is enabled, the agent checks the
+current conversation, including tool results, before each model request. It
+summarizes older messages when needed to leave room for the model's response.
+Token counting uses the session's model when one is specified, with a local
+estimate as fallback if the token-count endpoint is unavailable.
+
 More details(https://github.com/ggml-org/llama.vscode/wiki) 
 
 ## Examples

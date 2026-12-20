@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import axios from 'axios';
 import { suite, test, teardown } from 'mocha';
 import { LlamaChatModelProvider } from '../../llama-chat-model-provider';
+import { LlamaServer } from '../../llama-server';
 import { Application } from '../../application';
 
 class MockApplication {
@@ -43,6 +44,10 @@ class MockApplication {
 	getToolsModel() {
 		return undefined;
 	}
+}
+
+function streamByByte(event: string): Readable {
+	return Readable.from(Array.from(Buffer.from(event), byte => Buffer.from([byte])));
 }
 
 suite('LlamaChatModelProvider Test Suite', () => {
@@ -184,7 +189,7 @@ suite('LlamaChatModelProvider Test Suite', () => {
 			]);
 		});
 
-	test('flushes the final SSE chunk when the stream ends without a trailing newline', async () => {
+	test('decodes split UTF-8 in the final SSE event without a trailing newline', async () => {
 		(axios as typeof axios & { get: typeof axios.get }).get = (async (url: string) => {
 			if (url.endsWith('/v1/models')) {
 				return {
@@ -213,9 +218,7 @@ suite('LlamaChatModelProvider Test Suite', () => {
 		}) as typeof axios.get;
 
 		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
-			data: Readable.from([
-				'data: {"choices":[{"delta":{"content":"final answer"}}]}'
-			]),
+			data: streamByByte('data: {"choices":[{"delta":{"content":"final answer: 你好🌍"}}]}'),
 		})) as typeof axios.post;
 
 		const provider = new LlamaChatModelProvider(new MockApplication() as unknown as Application);
@@ -247,8 +250,32 @@ suite('LlamaChatModelProvider Test Suite', () => {
 
 		assert.deepStrictEqual(
 			reportedParts.map(part => part instanceof vscode.LanguageModelTextPart ? part.value : part.constructor.name),
-			['final answer']
+			['final answer: 你好🌍']
 		);
+	});
+
+	test('keeps split UTF-8 intact in agent deltas and tool arguments', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		const args = JSON.stringify({ path: 'café/世界.txt' });
+		const delta = {
+			content: '你好🌍',
+			tool_calls: [{ index: 0, id: 'id', function: { name: 'read', arguments: args } }],
+		};
+		axios.post = (async () => ({
+			data: streamByByte('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\ndata: [DONE]\n\n'),
+		})) as typeof axios.post;
+
+		const reported: string[] = [];
+		const result = await server.getAgentCompletion([], false, text => reported.push(text));
+		assert.deepStrictEqual(reported, [delta.content]);
+		assert.strictEqual(result?.choices[0].message.content, delta.content);
+		assert.strictEqual(result?.choices[0].message.tool_calls?.[0].function.arguments, args);
 	});
 
 	test('logs per-turn usage from a usage-only final SSE chunk', async () => {

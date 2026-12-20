@@ -37,12 +37,29 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Requesty], "https://router.requesty.ai");
     });
 
+    test("uses the Lunomi origin once and preserves direct and reasoning model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lunomi];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.lunomi.io/v1/models");
+        for (const id of [
+            "deepseek-v4.1-flash-uncensored", "deepseek-v4.1-flash-uncensored-nothink",
+            "qwen4-35b-a3b-uncensored", "qwen4-35b-a3b-uncensored-nothink",
+        ]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+
     test("registers LLMTR without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
 
     test("registers WorldRouter without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.WorldRouter], "https://inference-api.worldrouter.ai");
+    });
+      
+    test("registers Morse without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Morse], "https://inference.trymorse.ai");
     });
       
     test("registers TeamoRouter without a duplicate API version segment", () => {
@@ -55,6 +72,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.description, "Context and pricing not provided");
         assert.strictEqual(item.detail, "deepseek-v4-flash");
     });
+
+    test("registers Straitly without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Straitly], "https://api.straitly.ai");
+    });
       
     test("registers onomeo without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo], "https://onomeo.com");
@@ -66,6 +87,79 @@ suite("OpenAI-compatible model picker", () => {
       
     test("registers AIGROW without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Aigrow], "https://aigrow.gg");
+    });
+
+    test("registers airub without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub], "https://api.airub.ru");
+    });
+      
+    test("registers Nodecode without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Nodecode], "https://api.nodecode.ai");
+    });
+
+    test("formats a Nodecode catalog row using name, context length, and model ID", () => {
+        const item = formatOpenAiCompModelItem({
+            id: "nodecode-cyber-v1",
+            name: "Cyber v1 (security model)",
+            context_length: 1048576,
+        });
+        assert.strictEqual(item.label, "Cyber v1 (security model)");
+        assert.strictEqual(item.description, "1048576 context");
+        assert.strictEqual(item.detail, "nodecode-cyber-v1");
+    });
+      
+    test("registers Impact Relay without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ImpactRelay], "https://api.impact-relay.com");
+    });
+      
+    test("registers AtmoRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AtmoRouter], "https://atmorouter.dev");
+    });
+
+    test("registers bf16.ai without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Bf16], "https://api.bf16.ai");
+    });
+
+    test("formats a bf16.ai catalog row with context length, pricing, and model ID", () => {
+        const item = formatOpenAiCompModelItem({
+            id: "deepseek/deepseek-v4.1-flash-uncensored",
+            name: "DeepSeek V4.1 Flash (Uncensored)",
+            description: "Uncensored DeepSeek V4.1 Flash with 1M context window.",
+            context_length: 1048576,
+            pricing: { prompt: "0.00000026", completion: "0.000001" },
+        });
+        assert.strictEqual(item.label, "DeepSeek V4.1 Flash (Uncensored)");
+        assert.strictEqual(item.description, "1048576 context | $0.26/M input tokens | $1.00/M output tokens");
+        assert.strictEqual(
+            item.detail,
+            "Uncensored DeepSeek V4.1 Flash with 1M context window. | deepseek/deepseek-v4.1-flash-uncensored"
+        );
+    });
+
+    test("formats a bf16.ai smart router row without pricing and preserves the model ID", () => {
+        const item = formatOpenAiCompModelItem({
+            id: "bf16/auto:coding",
+            name: "Smart Router (Highest tool & code adherence)",
+            context_length: 1048576,
+        });
+        assert.strictEqual(item.label, "Smart Router (Highest tool & code adherence)");
+        assert.strictEqual(item.description, "1048576 context");
+        assert.strictEqual(item.detail, "bf16/auto:coding");
+    });
+
+    test("registers Infer without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer];
+        assert.strictEqual(endpoint, "https://infer.flow7.org");
+        assert.strictEqual(endpoint + "/v1/models", "https://infer.flow7.org/v1/models");
+    });
+
+    test("keeps an Infer model ID with its route suffix", () => {
+        const id = "infer/claude-sonnet-5-5:low-cost";
+        const item = formatOpenAiCompModelItem({ id });
+        assert.strictEqual(item.label, id);
+        assert.strictEqual(item.description, "Context and pricing not provided");
+        assert.strictEqual(item.detail, id);
+        assert.strictEqual(item.detail?.split("|").slice(-1)[0]?.trim(), id);
     });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
@@ -98,6 +192,10 @@ suite("OpenAI-compatible model picker", () => {
     test("does not invent missing prices when only input pricing is available", () => {
         const item = formatOpenAiCompModelItem({ id: "model", pricing: { prompt: 0.000002 } });
         assert.strictEqual(item.description, "$2.00/M input tokens");
+    });
+
+    test("registers Atlara without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
 
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
