@@ -6,10 +6,25 @@ import { Application } from '../../application';
 import { Architect } from '../../architect';
 import { Configuration } from '../../configuration';
 import { PERSISTENCE_KEYS } from '../../constants';
+import { LlamaServer } from '../../llama-server';
 import { EnvService } from '../../services/env-service';
 import { Env } from '../../types';
 
 suite('Environment Auto-Start Test Suite', () => {
+    for (const role of ['Fim', 'Chat', 'Embeddings', 'Tools'] as const) {
+        test(`VS Code should not restore the ${role} model terminal on restart`, () => {
+            const server = new LlamaServer({} as Application);
+            try {
+                server[`shell${role}Cmd`]('echo llama-test');
+                const terminal = server[`vsCode${role}Terminal`];
+                assert.ok(terminal);
+                assert.strictEqual(terminal.creationOptions.isTransient, true);
+            } finally {
+                server[`kill${role}Cmd`]();
+            }
+        });
+    }
+
     test('changing auto-start does not reset confirmation', () => {
         const configuration = new Configuration();
         let writes = 0;
