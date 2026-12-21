@@ -431,6 +431,7 @@ export enum OpenAiProvidersKeys {
   Onomeo = 'onomeo...',
   Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
+  WorldRouter = 'WorldRouter...',
   Airub = 'airub...',
   Nodecode = 'Nodecode...',
   Atlara = 'Atlara...',
@@ -440,6 +441,10 @@ export enum OpenAiProvidersKeys {
   Straitly = 'Straitly...',
   Bf16 = 'bf16.ai...',
   Infer = 'Infer...',
+  Scrokroad = 'Scrokroad...',
+  NiceAI = 'NiceAI...',
+  OpenLux = 'OpenLux...',
+  Hopscotch = 'Hopscotch...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -469,6 +474,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
   [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
   [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
+  [OpenAiProvidersKeys.WorldRouter]: "https://inference-api.worldrouter.ai",
   [OpenAiProvidersKeys.Airub]: "https://api.airub.ru",
   [OpenAiProvidersKeys.Nodecode]: "https://api.nodecode.ai",
   [OpenAiProvidersKeys.Atlara]: "https://api.atlara.ai",
@@ -476,6 +482,10 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
   [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
+  [OpenAiProvidersKeys.Scrokroad]: "https://api.scrokroad.com",
+  [OpenAiProvidersKeys.NiceAI]: "https://api.niceai.dev",
+  [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
+  [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
