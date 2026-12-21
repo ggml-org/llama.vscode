@@ -54,6 +54,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
 
+    test("registers WorldRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.WorldRouter], "https://inference-api.worldrouter.ai");
+    });
+      
     test("registers Morse without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Morse], "https://inference.trymorse.ai");
     });
@@ -196,6 +200,10 @@ suite("OpenAI-compatible model picker", () => {
 
     test("registers Atlara without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
+    });
+
+    test("registers Hopscotch without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch], "https://api.hopscotchlabs.ai");
     });
 
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
