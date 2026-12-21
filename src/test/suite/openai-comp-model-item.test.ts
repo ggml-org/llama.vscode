@@ -204,6 +204,16 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.description, "$2.00/M input tokens");
     });
 
+    test("uses the Scrokroad origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Scrokroad];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.scrokroad.com/v1/models");
+        for (const id of ["minimax-m3.1-flash", "qwen4-35b-uncensored", "deepseek-v4.1-flash-1214"]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+
     test("registers Atlara without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
