@@ -157,6 +157,12 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(endpoint + "/v1/models", "https://infer.flow7.org/v1/models");
     });
 
+    test("registers NiceAI without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.NiceAI];
+        assert.strictEqual(endpoint, "https://api.niceai.dev");
+        assert.strictEqual(endpoint + "/v1/models", "https://api.niceai.dev/v1/models");
+    });
+
     test("keeps an Infer model ID with its route suffix", () => {
         const id = "infer/claude-sonnet-5-5:low-cost";
         const item = formatOpenAiCompModelItem({ id });
