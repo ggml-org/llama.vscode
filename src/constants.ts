@@ -441,6 +441,7 @@ export enum OpenAiProvidersKeys {
   Straitly = 'Straitly...',
   Bf16 = 'bf16.ai...',
   Infer = 'Infer...',
+  OpenLux = 'OpenLux...',
   Hopscotch = 'Hopscotch...',
   Custom = 'Custom...'
 }
@@ -476,6 +477,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
   [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
+  [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
   [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>

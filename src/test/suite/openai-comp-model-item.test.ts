@@ -120,6 +120,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Bf16], "https://api.bf16.ai");
     });
 
+    test("registers OpenLux without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OpenLux], "https://api.openlux.ai");
+    });
+
     test("formats a bf16.ai catalog row with context length, pricing, and model ID", () => {
         const item = formatOpenAiCompModelItem({
             id: "deepseek/deepseek-v4.1-flash-uncensored",
