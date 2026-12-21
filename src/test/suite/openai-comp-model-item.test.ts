@@ -54,6 +54,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LLMTR], "https://llmtr.com");
     });
 
+    test("registers WorldRouter without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.WorldRouter], "https://inference-api.worldrouter.ai");
+    });
+      
     test("registers Morse without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Morse], "https://inference.trymorse.ai");
     });
@@ -116,6 +120,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Bf16], "https://api.bf16.ai");
     });
 
+    test("registers OpenLux without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OpenLux], "https://api.openlux.ai");
+    });
+
     test("formats a bf16.ai catalog row with context length, pricing, and model ID", () => {
         const item = formatOpenAiCompModelItem({
             id: "deepseek/deepseek-v4.1-flash-uncensored",
@@ -147,6 +155,12 @@ suite("OpenAI-compatible model picker", () => {
         const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer];
         assert.strictEqual(endpoint, "https://infer.flow7.org");
         assert.strictEqual(endpoint + "/v1/models", "https://infer.flow7.org/v1/models");
+    });
+
+    test("registers NiceAI without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.NiceAI];
+        assert.strictEqual(endpoint, "https://api.niceai.dev");
+        assert.strictEqual(endpoint + "/v1/models", "https://api.niceai.dev/v1/models");
     });
 
     test("keeps an Infer model ID with its route suffix", () => {
@@ -202,6 +216,10 @@ suite("OpenAI-compatible model picker", () => {
 
     test("registers Atlara without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
+    });
+
+    test("registers Hopscotch without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch], "https://api.hopscotchlabs.ai");
     });
 
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
