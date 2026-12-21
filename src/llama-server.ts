@@ -1495,7 +1495,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
         try {
             this.vsCodeTrainTerminal = vscode.window.createTerminal({
-                name: 'llama.cpp Train Terminal'
+                name: 'llama.cpp Train Terminal',
+                isTransient: true
             });
             this.vsCodeTrainTerminal.show(true);
             this.vsCodeTrainTerminal.sendText(trainCmd);
@@ -1513,7 +1514,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
         try {
             this.vsCodeCommandTerminal = vscode.window.createTerminal({
-                name: 'Command Terminal'
+                name: 'Command Terminal',
+                isTransient: true
             });
             this.vsCodeCommandTerminal.show(true);
             this.vsCodeCommandTerminal.sendText(cmd);
@@ -1592,7 +1594,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         try {
             if (!this.vsCodeCommandTerminal) {
                 this.vsCodeCommandTerminal = vscode.window.createTerminal({
-                    name: "llama-vscode Command Terminal"
+                    name: "llama-vscode Command Terminal",
+                    isTransient: true
                 });
             }
             this.vsCodeCommandTerminal.show(true);
