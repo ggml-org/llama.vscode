@@ -431,6 +431,7 @@ export enum OpenAiProvidersKeys {
   Onomeo = 'onomeo...',
   Lazu = 'Lazu...',
   Aigrow = 'AIGROW...',
+  WorldRouter = 'WorldRouter...',
   Airub = 'airub...',
   Nodecode = 'Nodecode...',
   Atlara = 'Atlara...',
@@ -441,6 +442,8 @@ export enum OpenAiProvidersKeys {
   Bf16 = 'bf16.ai...',
   Infer = 'Infer...',
   NiceAI = 'NiceAI...',
+  OpenLux = 'OpenLux...',
+  Hopscotch = 'Hopscotch...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -467,6 +470,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Onomeo]: "https://onomeo.com",
   [OpenAiProvidersKeys.Lazu]: "https://api.lazu.ai",
   [OpenAiProvidersKeys.Aigrow]: "https://aigrow.gg",
+  [OpenAiProvidersKeys.WorldRouter]: "https://inference-api.worldrouter.ai",
   [OpenAiProvidersKeys.Airub]: "https://api.airub.ru",
   [OpenAiProvidersKeys.Nodecode]: "https://api.nodecode.ai",
   [OpenAiProvidersKeys.Atlara]: "https://api.atlara.ai",
@@ -475,6 +479,8 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
   [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
   [OpenAiProvidersKeys.NiceAI]: "https://api.niceai.dev",
+  [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
+  [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
