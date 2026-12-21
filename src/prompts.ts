@@ -567,6 +567,6 @@ constructor(application: Application) {
     }
 
     public replaceOnePlaceholder(template: string, key: string, replacement: string): string {
-        return template.replace("{"+key+"}", replacement);
+        return template.replace("{"+key+"}", () => replacement);
     }
 }
