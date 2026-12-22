@@ -349,7 +349,8 @@ export class LlamaServer {
                 cache_prompt: true,
                 t_max_prompt_ms: this.app.configuration.t_max_prompt_ms,
                 t_max_predict_ms: 1,
-                ...(this.app.configuration.lora_completion.trim() != "" && { lora: [{ id: 0, scale: 0.5 }] })
+                ...(this.app.configuration.lora_completion.trim() != "" && { lora: [{ id: 0, scale: 0.5 }] }),
+                ...(model.trim() != "" && { model: model})
             };
         }
 
