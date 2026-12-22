@@ -445,6 +445,7 @@ export enum OpenAiProvidersKeys {
   NiceAI = 'NiceAI...',
   OpenLux = 'OpenLux...',
   Hopscotch = 'Hopscotch...',
+  Fluence = 'Fluence Inference...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -486,6 +487,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.NiceAI]: "https://api.niceai.dev",
   [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
   [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
+  [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>

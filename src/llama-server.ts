@@ -1371,7 +1371,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         try {
             launchCmd = this.useNewLaunchCommand(launchCmd);
             this.vsCodeFimTerminal = vscode.window.createTerminal({
-                name: 'llama.cpp Completion Terminal'
+                name: 'llama.cpp Completion Terminal',
+                isTransient: true
             });
             this.vsCodeFimTerminal.show(true);
             this.vsCodeFimTerminal.sendText(launchCmd);
@@ -1390,7 +1391,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         try {
             launchCmd = this.useNewLaunchCommand(launchCmd);
             this.vsCodeChatTerminal = vscode.window.createTerminal({
-                name: 'llama.cpp Chat Terminal'
+                name: 'llama.cpp Chat Terminal',
+                isTransient: true
             });
             this.vsCodeChatTerminal.show(true);
             this.vsCodeChatTerminal.sendText(launchCmd);
@@ -1409,7 +1411,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         try {
             launchCmd = this.useNewLaunchCommand(launchCmd);
             this.vsCodeEmbeddingsTerminal = vscode.window.createTerminal({
-                name: 'llama.cpp Embeddings Terminal'
+                name: 'llama.cpp Embeddings Terminal',
+                isTransient: true
             });
             this.vsCodeEmbeddingsTerminal.show(true);
             this.vsCodeEmbeddingsTerminal.sendText(launchCmd);
@@ -1428,7 +1431,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         try {
             launchCmd = this.useNewLaunchCommand(launchCmd);
             this.vsCodeToolsTerminal = vscode.window.createTerminal({
-                name: 'llama.cpp Tools Terminal'
+                name: 'llama.cpp Tools Terminal',
+                isTransient: true
             });
             this.vsCodeToolsTerminal.show(true);
             this.vsCodeToolsTerminal.sendText(launchCmd);
