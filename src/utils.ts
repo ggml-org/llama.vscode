@@ -400,6 +400,18 @@ export class Utils {
     }
 
     /**
+     * Writes back content edited with LF line endings using the BOM and the
+     * line ending (CRLF if most lines use it) of the original file.
+     */
+    static restoreFileFormat = (content: string, original: string): string => {
+        const crlfCount = original.split("\r\n").length - 1;
+        const lineCount = original.split("\n").length - 1;
+        const eol = crlfCount * 2 > lineCount ? "\r\n" : "\n";
+        const bom = original.charCodeAt(0) === 0xFEFF ? "\uFEFF" : "";
+        return bom + content.split(/\r?\n/).join(eol);
+    }
+
+    /**
      * Checks if `substring` appears exactly once in `str`.
      * @param str - The string to search in.
      * @param sub - The substring to search for.
@@ -453,8 +465,10 @@ export class Utils {
 
             // --- 3. Read content if exists ---
             let content = "";
+            let originalContent = "";
             if (fileExists) {
-                content = (await fs.promises.readFile(absolutePath, 'utf-8')).split(/\r?\n/).join("\n");
+                originalContent = await fs.promises.readFile(absolutePath, 'utf-8');
+                content = originalContent.split(/\r?\n/).join("\n");
                 content = Utils.stripBOMFromString(content);
             }
 
@@ -495,7 +509,7 @@ export class Utils {
 
             // --- 9. Perform replacement ---
             const newContent = content.split(normalizedSearch).join(replaceText);
-            await fs.promises.writeFile(absolutePath, newContent, 'utf-8');
+            await fs.promises.writeFile(absolutePath, Utils.restoreFileFormat(newContent, originalContent), 'utf-8');
 
             // Update timestamp
             const newStats = await fs.promises.stat(absolutePath);
@@ -547,8 +561,10 @@ export class Utils {
 
             // --- 3. Read content if exists ---
             let content = "";
+            let originalContent = "";
             if (fileExists) {
-                content = (await fs.promises.readFile(absolutePath, 'utf-8')).split(/\r?\n/).join("\n");
+                originalContent = await fs.promises.readFile(absolutePath, 'utf-8');
+                content = originalContent.split(/\r?\n/).join("\n");
                 content = Utils.stripBOMFromString(content);
             }
 
@@ -592,7 +608,7 @@ export class Utils {
             }
 
             // --- 6. All edits succeeded, write to file ---
-            await fs.promises.writeFile(absolutePath, content, 'utf-8');
+            await fs.promises.writeFile(absolutePath, Utils.restoreFileFormat(content, originalContent), 'utf-8');
 
             // Update timestamp
             const newStats = await fs.promises.stat(absolutePath);
