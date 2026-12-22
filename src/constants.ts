@@ -441,6 +441,10 @@ export enum OpenAiProvidersKeys {
   Straitly = 'Straitly...',
   Bf16 = 'bf16.ai...',
   Infer = 'Infer...',
+  Scrokroad = 'Scrokroad...',
+  NiceAI = 'NiceAI...',
+  OpenLux = 'OpenLux...',
+  Hopscotch = 'Hopscotch...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -475,6 +479,10 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.AtmoRouter]: "https://atmorouter.dev",
   [OpenAiProvidersKeys.Bf16]: "https://api.bf16.ai",
   [OpenAiProvidersKeys.Infer]: "https://infer.flow7.org",
+  [OpenAiProvidersKeys.Scrokroad]: "https://api.scrokroad.com",
+  [OpenAiProvidersKeys.NiceAI]: "https://api.niceai.dev",
+  [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
+  [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 

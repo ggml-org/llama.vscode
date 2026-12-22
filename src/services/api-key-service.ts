@@ -40,7 +40,8 @@ export class ApiKeyService {
                             prompt: 'your api key',
                             value: ''
                         })
-                    result = this.app.modelService.sanitizeInput(result || '');
+                    if (result === undefined) return;
+                    result = this.app.modelService.sanitizeInput(result);
                     if (!result || result === "") this.app.persistence.deleteApiKey(selectedItem.label);
                     else this.app.persistence.setApiKey(selectedItem.label, result);
                 }
