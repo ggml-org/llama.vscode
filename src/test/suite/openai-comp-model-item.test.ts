@@ -58,6 +58,7 @@ suite("OpenAI-compatible model picker", () => {
             OpenAiProvidersKeys.Onomeo, OpenAiProvidersKeys.WorldRouter, OpenAiProvidersKeys.Airub,
             OpenAiProvidersKeys.Atlara, OpenAiProvidersKeys.Infer, OpenAiProvidersKeys.Scrokroad,
             OpenAiProvidersKeys.NiceAI, OpenAiProvidersKeys.OpenLux, OpenAiProvidersKeys.Hopscotch,
+            OpenAiProvidersKeys.Fluence,
         ]) {
             assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], { requireKey: true });
         }
@@ -251,6 +252,10 @@ suite("OpenAI-compatible model picker", () => {
 
     test("registers Hopscotch without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch], "https://api.hopscotchlabs.ai");
+    });
+
+    test("registers Fluence Inference without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence], "https://api.fluence.cloud");
     });
 
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
