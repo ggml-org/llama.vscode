@@ -445,6 +445,7 @@ export enum OpenAiProvidersKeys {
   NiceAI = 'NiceAI...',
   OpenLux = 'OpenLux...',
   Hopscotch = 'Hopscotch...',
+  MoonshotAI = 'Moonshot AI...',
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
   Custom = 'Custom...'
@@ -485,6 +486,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.NiceAI]: "https://api.niceai.dev",
   [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
   [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
+  [OpenAiProvidersKeys.MoonshotAI]: "https://api.moonshot.ai",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.Custom]: ""
