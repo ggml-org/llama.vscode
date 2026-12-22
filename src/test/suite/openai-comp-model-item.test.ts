@@ -222,6 +222,10 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch], "https://api.hopscotchlabs.ai");
     });
 
+    test("registers Fluence Inference without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence], "https://api.fluence.cloud");
+    });
+
     test("omits invalid metadata and keeps a fully qualified model ID", () => {
         const item = formatOpenAiCompModelItem({
             id: "vendor/model", name: "", context_length: -1,
