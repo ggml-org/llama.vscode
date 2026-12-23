@@ -331,7 +331,7 @@ Settings:
 <img width="580" height="779" alt="image" src="https://github.com/user-attachments/assets/bb29e0c8-85b4-4e7a-a3d9-f2d9a1679d3d" />
 
 
-## Version 0.0.84 is released (23.12.2026)
+## Version 0.0.83 is released (23.12.2026)
 ### What is new
 - Fix opening multiple terminals (Mark model server terminals as transient) (kkki)
 - fix: keep saved API key when canceling an edit (dk, cooldk)
@@ -344,11 +344,6 @@ Settings:
 - Return provider errors from streamed agent completions (Chorispora)
 - Attach one audio (.wav or .mp3)  file as context in the Agent view (darco89)
 - OpanAI compatible providers added - OpenLux, Hopcotch, WorldRouter, Scrokroad, Fluence, Moonshot AI, Guts Verse, Kunavo
-
-
-## Version 0.0.83 is released (18.12.2026)
-### What is new
-- Fix duplicate llama.cpp terminals ([#297](https://github.com/ggml-org/llama.vscode/issues/297))
 
 
 
