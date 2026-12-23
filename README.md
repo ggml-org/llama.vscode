@@ -154,6 +154,10 @@ summarizes older messages when needed to leave room for the model's response.
 Token counting uses the session's model when one is specified, with a local
 estimate as fallback if the token-count endpoint is unavailable.
 
+To create a file with `edit_file`, send an empty `search` and the full file
+in `replace`. Two consecutive single-tool edits rejected for the same missing
+destination end the turn with an explanation. The chat keeps both tool results.
+
 More details(https://github.com/ggml-org/llama.vscode/wiki) 
 
 ## Examples
