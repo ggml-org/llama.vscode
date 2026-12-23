@@ -82,6 +82,16 @@ export const ImageIcon: React.FC<IconProps> = ({ size = 12, className }) => (
   </svg>
 );
 
+export const AudioIcon: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...base(size)} className={className}>
+    <path d="M2.5 6v4" />
+    <path d="M5.5 4v8" />
+    <path d="M8.5 2.5v11" />
+    <path d="M11.5 5v6" />
+    <path d="M14 6.5v3" />
+  </svg>
+);
+
 export const CloseIcon: React.FC<IconProps> = ({ size = 12, className }) => (
   <svg {...base(size)} className={className}>
     <path d="M4 4l8 8" />

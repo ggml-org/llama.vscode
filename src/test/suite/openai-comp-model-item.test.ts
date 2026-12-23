@@ -1,7 +1,7 @@
 /// <reference types="mocha" />
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import { IS_RAPID_MLX_SUPPORTED, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
+import { IS_RAPID_MLX_SUPPORTED, ModelType, getOpenAiCompDiscovery, isOpenAiCompProviderAvailableForModelType, OPENAI_COMP_DISCOVERY, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
 import { formatOpenAiCompModelItem, selectOpenAiCompModelList } from "../../services/openai-comp-model-item";
 
 suite("OpenAI-compatible model picker", () => {
@@ -250,6 +250,16 @@ suite("OpenAI-compatible model picker", () => {
         }
     });
 
+    test("uses the Guts Verse origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.GutsVerse];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.gutsverse.com/v1/models");
+        for (const id of ["deepseek-v4.1-flash", "glm-5.4", "minimax-m3.1-flash"]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+
     test("registers Atlara without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
@@ -260,6 +270,63 @@ suite("OpenAI-compatible model picker", () => {
 
     test("registers Fluence Inference without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence], "https://api.fluence.cloud");
+    });
+
+    test("registers Kunavo without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
+        assert.strictEqual(endpoint, "https://api.kunavo.com");
+        assert.strictEqual(endpoint + "/v1/models", "https://api.kunavo.com/v1/models");
+    });
+
+    test("discovers only Kunavo chat models and preserves the model ID", () => {
+        const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]];
+        assert.ok(discovery?.includeModel);
+        assert.strictEqual(discovery.requireKey, true);
+        assert.strictEqual(discovery.modelType, ModelType.Tools);
+        const items = [
+            { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", context_length: 1000000, kunavo: { endpoint: "chat" } },
+            { id: "image-model", kunavo: { endpoint: "image" } },
+            { id: "video-model", kunavo: { endpoint: "video" } },
+            { id: "audio-model", kunavo: { endpoint: "audio" } },
+            { id: "unknown" },
+            { id: "missing", kunavo: null },
+        ].filter(discovery.includeModel).map(formatOpenAiCompModelItem);
+        assert.deepStrictEqual(items, [
+            { label: "Claude Sonnet 4.6", description: "1000000 context", detail: "claude-sonnet-4-6" },
+        ]);
+    });
+
+    test("offers a model type restricted provider only for that model type", () => {
+        const kunavo = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
+        assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, ModelType.Tools), true);
+        assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo + "/", ModelType.Tools), true);
+        for (const type of [ModelType.Completion, ModelType.Chat, ModelType.Embeddings]) {
+            assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, type), false);
+        }
+        // A provider without a model type (and the Custom endpoint) is offered everywhere
+        for (const type of [ModelType.Completion, ModelType.Chat, ModelType.Embeddings, ModelType.Tools]) {
+            assert.strictEqual(isOpenAiCompProviderAvailableForModelType(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OpenRouter], type), true);
+            assert.strictEqual(isOpenAiCompProviderAvailableForModelType(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Custom], type), true);
+        }
+        assert.strictEqual(getOpenAiCompDiscovery("https://example.invalid"), undefined);
+        assert.strictEqual(getOpenAiCompDiscovery(""), undefined);
+    });
+
+    test("keeps key-only discovery independent of model filtering", () => {
+        for (const key of [
+            OpenAiProvidersKeys.ApiRoute, OpenAiProvidersKeys.Cheapaimodel, OpenAiProvidersKeys.Lunomi,
+            OpenAiProvidersKeys.Onomeo, OpenAiProvidersKeys.WorldRouter, OpenAiProvidersKeys.Airub,
+            OpenAiProvidersKeys.Atlara, OpenAiProvidersKeys.Infer, OpenAiProvidersKeys.Scrokroad,
+            OpenAiProvidersKeys.NiceAI, OpenAiProvidersKeys.OpenLux, OpenAiProvidersKeys.Hopscotch,
+            OpenAiProvidersKeys.MoonshotAI, OpenAiProvidersKeys.Fluence,
+        ]) {
+            assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], { requireKey: true });
+        }
+        assert.strictEqual(OPENAI_COMP_DISCOVERY["https://example.invalid"], undefined);
+        // Providers which answer the model listing without a key are not keyed here
+        for (const key of [OpenAiProvidersKeys.OpenRouter, OpenAiProvidersKeys.OrcaRouter, OpenAiProvidersKeys.GutsVerse]) {
+            assert.strictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], undefined);
+        }
     });
 
     test("omits invalid metadata and keeps a fully qualified model ID", () => {

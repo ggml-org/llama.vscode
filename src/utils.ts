@@ -21,6 +21,7 @@ interface BM25Stats {
 }
 
 export class Utils {
+    private static readonly MISSING_EDIT_TARGET = 'Error: Cannot edit non-existent file ';
     static MSG_NO_USER_PERMISSION = "The user doesn't give a permission to execute the request!";
     static EMPTY_CHAT = {name: "", id: ""}
 
@@ -33,6 +34,29 @@ export class Utils {
      */
     static isNoUserPermission = (toolOutput: unknown): boolean =>
         typeof toolOutput === 'string' && toolOutput.startsWith(Utils.MSG_NO_USER_PERMISSION);
+
+    static isMissingEditTarget = (toolOutput: unknown): toolOutput is string =>
+        typeof toolOutput === 'string' && toolOutput.startsWith(Utils.MISSING_EDIT_TARGET);
+
+    /**
+     * True when edit_file / multi_edit_file really wrote the file. Both return a
+     * `Success: ...` message only after the write; every refusal and every other
+     * failure starts with `Error` (or is a plain message such as "The file is not
+     * provided."). Callers must test this positively: enumerating failure
+     * strings lets the next new failure be recorded as a changed file.
+     */
+    static isEditSuccess = (toolOutput: unknown): boolean =>
+        typeof toolOutput === 'string' && toolOutput.startsWith('Success: ');
+
+    /**
+     * The one refusal both edit tools answer for a destination that does not
+     * exist, so the agent can recognise it and so the model is told how to
+     * create the file instead of retrying the same edit.
+     */
+    private static missingEditTargetError = (absolutePath: string): string =>
+        `${Utils.MISSING_EDIT_TARGET}"${absolutePath}". ` +
+        'To create it, call edit_file with search set to "" and replace set to the complete new file. ' +
+        'If moving content, create the destination first, then edit the source in a separate call.';
 
     static getLeadingSpaces = (input: string): string => {
         // Match the leading spaces using a regular expression
@@ -400,6 +424,18 @@ export class Utils {
     }
 
     /**
+     * Writes back content edited with LF line endings using the BOM and the
+     * line ending (CRLF if most lines use it) of the original file.
+     */
+    static restoreFileFormat = (content: string, original: string): string => {
+        const crlfCount = original.split("\r\n").length - 1;
+        const lineCount = original.split("\n").length - 1;
+        const eol = crlfCount * 2 > lineCount ? "\r\n" : "\n";
+        const bom = original.charCodeAt(0) === 0xFEFF ? "\uFEFF" : "";
+        return bom + content.split(/\r?\n/).join(eol);
+    }
+
+    /**
      * Checks if `substring` appears exactly once in `str`.
      * @param str - The string to search in.
      * @param sub - The substring to search for.
@@ -453,8 +489,10 @@ export class Utils {
 
             // --- 3. Read content if exists ---
             let content = "";
+            let originalContent = "";
             if (fileExists) {
-                content = (await fs.promises.readFile(absolutePath, 'utf-8')).split(/\r?\n/).join("\n");
+                originalContent = await fs.promises.readFile(absolutePath, 'utf-8');
+                content = originalContent.split(/\r?\n/).join("\n");
                 content = Utils.stripBOMFromString(content);
             }
 
@@ -473,7 +511,7 @@ export class Utils {
 
             // --- 6. Edit mode ---
             if (!fileExists) {
-                return `Error: Cannot edit non-existent file "${absolutePath}". To create it, set search to an empty string.`;
+                return Utils.missingEditTargetError(absolutePath);
             }
 
             // --- 7. Staleness check (recommended addition) ---
@@ -495,7 +533,7 @@ export class Utils {
 
             // --- 9. Perform replacement ---
             const newContent = content.split(normalizedSearch).join(replaceText);
-            await fs.promises.writeFile(absolutePath, newContent, 'utf-8');
+            await fs.promises.writeFile(absolutePath, Utils.restoreFileFormat(newContent, originalContent), 'utf-8');
 
             // Update timestamp
             const newStats = await fs.promises.stat(absolutePath);
@@ -547,17 +585,24 @@ export class Utils {
 
             // --- 3. Read content if exists ---
             let content = "";
+            let originalContent = "";
             if (fileExists) {
-                content = (await fs.promises.readFile(absolutePath, 'utf-8')).split(/\r?\n/).join("\n");
+                originalContent = await fs.promises.readFile(absolutePath, 'utf-8');
+                content = originalContent.split(/\r?\n/).join("\n");
                 content = Utils.stripBOMFromString(content);
             }
 
             // --- 4. Staleness check ---
-            const stats = await fs.promises.stat(absolutePath);
-            const lastModified = fileReadTimestamps.get(absolutePath);
-            if (!lastModified)  return `Error: File "${absolutePath}" was not read. Read the file and retry.`;
-            if (lastModified && stats.mtimeMs !== lastModified) {
-                return `Error: File "${absolutePath}" was modified externally since last read. Re-read the file and retry.`;
+            // Only for a file that exists: stat() on a missing destination would
+            // throw ENOENT and the model would see a bare system error instead of
+            // the "how to create it" refusal the per-edit check below answers.
+            if (fileExists) {
+                const stats = await fs.promises.stat(absolutePath);
+                const lastModified = fileReadTimestamps.get(absolutePath);
+                if (!lastModified)  return `Error: File "${absolutePath}" was not read. Read the file and retry.`;
+                if (lastModified && stats.mtimeMs !== lastModified) {
+                    return `Error: File "${absolutePath}" was modified externally since last read. Re-read the file and retry.`;
+                }
             }
 
             // --- 5. Apply each edit sequentially in-memory ---
@@ -570,12 +615,15 @@ export class Utils {
                     if (fileExists) {
                         return `Error: Edit ${i + 1} failed - File already exists at "${absolutePath}". Use edit mode (non-empty search) to modify it.`;
                     }
-                    return `Error: Edit ${i + 1} failed - Cannot create file in multi-edit mode. File must already exist.`;
+                    // A missing destination is answered with the same refusal the
+                    // single-edit tool gives: the model is told to create it with
+                    // edit_file, and the agent's repeated-failure guard sees it.
+                    return Utils.missingEditTargetError(absolutePath);
                 }
 
                 // Edit mode - file must exist
                 if (!fileExists) {
-                    return `Error: Edit ${i + 1} failed - Cannot edit non-existent file "${absolutePath}".`;
+                    return Utils.missingEditTargetError(absolutePath);
                 }
 
                 // Uniqueness check
@@ -592,7 +640,7 @@ export class Utils {
             }
 
             // --- 6. All edits succeeded, write to file ---
-            await fs.promises.writeFile(absolutePath, content, 'utf-8');
+            await fs.promises.writeFile(absolutePath, Utils.restoreFileFormat(content, originalContent), 'utf-8');
 
             // Update timestamp
             const newStats = await fs.promises.stat(absolutePath);

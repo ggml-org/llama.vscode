@@ -49,6 +49,8 @@ interface AgentViewProps {
   setContextFiles: (files: Map<string, string>) => void;
   imagePath: string;
   setContextImage: (imgPath: string) => void;
+  audioPath: string;
+  setContextAudio: (audioPath: string) => void;
 }
 
 // `updateToolsModel` posts 'No model selected' (optionally with a
@@ -87,7 +89,9 @@ const AgentView: React.FC<AgentViewProps> = ({
   contextFiles,
   setContextFiles,
   imagePath,
-  setContextImage
+  setContextImage,
+  audioPath,
+  setContextAudio,
 }) => {
   const [stats, setStats] = useState<RequestStats>(EMPTY_REQUEST_STATS);
   const [isWorking, setIsWorking] = useState<boolean>(false);
@@ -245,6 +249,7 @@ const AgentView: React.FC<AgentViewProps> = ({
     },
     onUpdateContextFiles: setContextFiles,
     onUpdateContextImage: setContextImage,
+    onUpdateContextAudio: setContextAudio,
     onUpdateRequestStats: setStats,
     // No foreground session took the text (the run ended in between). Put the
     // draft back so the user does not have to retype it.
@@ -907,6 +912,7 @@ const AgentView: React.FC<AgentViewProps> = ({
               onAddFile={(trigger?: PickerTrigger | null) => openPicker('files', trigger)}
               onAddCommand={(trigger?: PickerTrigger | null) => openPicker('commands', trigger)}
               onAddImage={() => vscode.postMessage({ command: 'selectImageFile' })}
+              onAddAudio={() => vscode.postMessage({ command: 'selectAudioFile' })}
               onConfigureTools={() => vscode.postMessage({ command: 'configureTools', text: inputText })}
               onSelectAgent={selectAgent}
               onSelectToolsModel={selectToolsModel}
@@ -919,9 +925,11 @@ const AgentView: React.FC<AgentViewProps> = ({
               currentToolsModel={currentToolsModel}
               contextFiles={contextFiles}
               imagePath={imagePath}
+              audioPath={audioPath}
               onOpenContextFile={(fileLongName: string) => vscode.postMessage({ command: 'openContextFile', fileLongName })}
               onRemoveContextFile={(fileLongName: string) => vscode.postMessage({ command: 'removeContextProjectFile', fileLongName })}
               onRemoveContextImage={(img: string) => vscode.postMessage({ command: 'removeContextProjectImage', image: img })}
+              onRemoveContextAudio={(audio: string) => vscode.postMessage({ command: 'removeContextProjectAudio', audio: audio })}
               textareaRef={textareaRef}
             />
 

@@ -331,6 +331,31 @@ Settings:
 <img width="580" height="779" alt="image" src="https://github.com/user-attachments/assets/bb29e0c8-85b4-4e7a-a3d9-f2d9a1679d3d" />
 
 
+## Version 0.0.83 is released (23.12.2026)
+### What is new
+- Fix opening multiple terminals (Mark model server terminals as transient) (kkki)
+- fix: keep saved API key when canceling an edit (dk, cooldk)
+- fix: insert $ sequences literally in single-placeholder prompts (Alex Castillo González)
+- fix: discard single-line FIM suffix echoes before trailing whitespace (Kim Fung)
+-  fix: send model in the FIM warm-up request (pcbeingused33)
+- fix: keep CRLF line endings and BOM when editing (pcbeingused33)
+- fix: mark response part reported only after reporting parsed tool call (pcbeingused33)
+- Stop repeated edit_file calls against a missing file (abewickham)
+- Return provider errors from streamed agent completions (Chorispora)
+- Attach one audio (.wav or .mp3)  file as context in the Agent view (darco89)
+- OpanAI compatible providers added - OpenLux, Hopcotch, WorldRouter, Scrokroad, Fluence, Moonshot AI, Guts Verse, Kunavo
+
+
+
+## Version 0.0.82 is released (15.12.2026)
+### What is new
+- Add predefined model DeepSeek V4.1 Flash 1214
+- Add a menu item (shortcut) in the agent chat view menu, which opens on clicking button "...". This menu item is "Add tools model from OpenAI compatible provider...".
+- Match end-of-line patterns in CRLF files in regex_search (Chorispora)
+- fix(agent): keep tool_calls paired with tool results when summarizing history (Alex Castillo González)
+- Preserve split UTF-8 characters in streamed chat and agent responses (Chorispora)
+- OpenAI compatible provider added - Infer
+
 ## Version 0.0.81 is released (14.12.2026)
 ### What is new
 - fix: guard FIM repetition checks at end of file ([#277](https://github.com/ggml-org/llama.vscode/issues/277)) (Alex Castillo González)
