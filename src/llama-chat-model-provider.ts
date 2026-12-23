@@ -419,10 +419,10 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 for (const tc of toolCalls) {
                     if (tc.id && tc.name) {
                         try {
-                            reportedResponsePart = true;
                             progress.report(
                                 new vscode.LanguageModelToolCallPart(tc.id, tc.name, JSON.parse(tc.arguments || '{}'))
                             );
+                            reportedResponsePart = true;
                         } catch (e) {
                             console.warn('[llama-vscode] Failed to parse tool call arguments:', e);
                         }

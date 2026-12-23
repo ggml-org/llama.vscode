@@ -491,4 +491,79 @@ suite('LlamaChatModelProvider Test Suite', () => {
 			}
 		);
 	});
+
+	test('rejects streamed response when truncated tool call arguments fail to parse', async () => {
+		(axios as typeof axios & { get: typeof axios.get }).get = (async (url: string) => {
+			if (url.endsWith('/v1/models')) {
+				return {
+					data: {
+						data: [
+							{
+								id: 'mock-model',
+								owned_by: 'llamacpp',
+							},
+						],
+					},
+				};
+			}
+
+			if (url.includes('/props')) {
+				return {
+					data: {
+						default_generation_settings: {
+							n_ctx: 65536,
+						},
+					},
+				};
+			}
+
+			throw new Error(`Unexpected GET ${url}`);
+		}) as typeof axios.get;
+
+		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+			data: Readable.from([
+				'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\"src/"}}]}}]}\n',
+				'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n',
+				'data: [DONE]\n'
+			]),
+		})) as typeof axios.post;
+
+		const provider = new LlamaChatModelProvider(new MockApplication() as unknown as Application);
+		const reportedParts: vscode.LanguageModelResponsePart[] = [];
+
+		await assert.rejects(
+			() => provider.provideLanguageModelChatResponse(
+				{
+					id: 'mock-model',
+					name: 'mock-model',
+					family: 'llama-vscode',
+					version: '1',
+					maxInputTokens: 65536,
+					maxOutputTokens: 4096,
+					capabilities: {
+						toolCalling: true,
+						imageInput: false,
+					},
+				},
+				[
+					{
+						role: vscode.LanguageModelChatMessageRole.User,
+						content: [new vscode.LanguageModelTextPart('read a file')],
+					},
+				] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+				{} as vscode.ProvideLanguageModelChatResponseOptions,
+				{ report: part => reportedParts.push(part) },
+				new vscode.CancellationTokenSource().token,
+			),
+			(error: unknown) => {
+				assert.ok(error instanceof Error);
+				assert.strictEqual(error.name, 'LanguageModelProviderError');
+				assert.match(error.message, /empty response/i);
+				assert.strictEqual(error.stack, undefined);
+				return true;
+			}
+		);
+
+		assert.strictEqual(reportedParts.length, 0);
+	});
 });
