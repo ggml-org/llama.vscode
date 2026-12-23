@@ -7,7 +7,7 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import type { Readable } from 'stream';
 import { StringDecoder } from 'string_decoder';
-import { ModelType, PERSISTENCE_KEYS, SUPPORTED_IMG_FILE_EXTS } from "./constants";
+import { ModelType, PERSISTENCE_KEYS, SUPPORTED_AUDIO_FILE_EXTS, SUPPORTED_IMG_FILE_EXTS } from "./constants";
 import {
     addToStreamCapture,
     buildShellInvocation,
@@ -544,7 +544,7 @@ export class LlamaServer {
         };
     }
 
-    private buildToolsMessages(messages: ChatMessage[], imagePath = "") {
+    private buildToolsMessages(messages: ChatMessage[], imagePath = "", audioPath = "") {
         let filteredMsgs = this.filterThoughtFromMsgs(messages);
 
         if (imagePath && fs.existsSync(imagePath)) {
@@ -578,7 +578,36 @@ export class LlamaServer {
                 filteredMsgs.push(imageMessage);
             }
         }
+        if (audioPath && fs.existsSync(audioPath)) {
+            let audioType = "";
+            for (const suffix in SUPPORTED_AUDIO_FILE_EXTS) {
+                if (audioPath.toLowerCase().endsWith(suffix)) {
+                    audioType = SUPPORTED_AUDIO_FILE_EXTS[suffix];
+                    break;
+                }
+            }
+            if (audioType) {
+                const audioBuffer = fs.readFileSync(audioPath);
+                const base64Audio = audioBuffer.toString('base64');
+                const audioMessage = {
+                    role: 'user',
+                    content: [
+                        { type: 'text', text: 'Here is an attached audio file (.wav):' },
+                        {
+                            type: 'input_audio',
+                            input_audio: {
+                                data: base64Audio,
+                                format: 'wav',
+                            },
+                        },
+                    ],
+                };
+                filteredMsgs = filteredMsgs as any[];
+                filteredMsgs.push(audioMessage);
+            }
+        }
 
+        // keep returning filteredMsgs like we did before Audio
         return filteredMsgs;
     }
 
@@ -604,7 +633,7 @@ export class LlamaServer {
     }
 
 
-    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "", toolNames?: string[]) {
+    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", audioPath: string="", iterationsCount = 0, endpoint = "", toolNames?: string[]) {
         this.app.tools.addSelectedTools();
         let toolChoice = "auto";
         // A per-command tool selection replaces the globally enabled set; the
@@ -627,7 +656,7 @@ export class LlamaServer {
                     }
             }
         } 
-        let filteredMsgs = this.buildToolsMessages(messages, imagePath);
+        let filteredMsgs = this.buildToolsMessages(messages, imagePath, audioPath);
         
         
 
@@ -858,6 +887,7 @@ export class LlamaServer {
     async applyToolsTemplate(
         messages: ChatMessage[],
         imagePath = "",
+        audioPath = "",
         requestDetails?: RequestDetailsOverride
     ): Promise<string | undefined> {
         const { endpoint, model, requestConfig, trace, tools, toolChoice } = this.resolveRequestDetails(requestDetails);
@@ -865,7 +895,7 @@ export class LlamaServer {
             return undefined;
         }
 
-        const templateMessages = this.buildToolsMessages(messages, imagePath);
+        const templateMessages = this.buildToolsMessages(messages, imagePath, audioPath);
         const templateUrl = `${Utils.trimTrailingSlash(endpoint)}/apply-template`;
 
         try {
@@ -908,7 +938,7 @@ export class LlamaServer {
         return this.countTextTokens(messages, requestDetails);
     }
 
-    async countTextTokens(messages: ChatMessage[], requestDetails?: RequestDetailsOverride): Promise<number | undefined> {
+    async countTextTokens(messages: ChatMessage[]   , requestDetails?: RequestDetailsOverride): Promise<number | undefined> {
         const { endpoint, requestConfig, trace } = this.resolveRequestDetails(requestDetails);
         if (!endpoint) {
             return undefined;
@@ -922,7 +952,6 @@ export class LlamaServer {
                 countTokensUrl,
                 {
                     model: requestDetails?.model ?? this.app.configuration.ai_model,
-                    system: "",
                     messages: messages,
 
                 },
@@ -1085,6 +1114,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         onDelta?: (delta: string) => void,
         abortSignal?: AbortSignal,
         imagePath = "",
+        audioPath = "",
         iterationsCount = 0,
         overrides?: AgentRequestOverrides
     ): Promise<LlamaToolsResponse | undefined> => {
@@ -1097,7 +1127,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         const trace: RequestTraceContext = this.createRequestTrace(isSummarization ? 'agent-summary' : 'agent')
         let uri = `${Utils.trimTrailingSlash(endpoint)}/${this.app.configuration.ai_api_version}/chat/completions`;
         let request: any;
-
+        
         if (isSummarization) {
             request = this.createGetSummaryRequestPayload(messages, model);
             try {
@@ -1116,7 +1146,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
 
         // Streaming branch for tools/agent calls
-        request = this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint, overrides?.tools);
+        request = this.createToolsRequestPayload(messages, model, true, imagePath, audioPath, iterationsCount, endpoint, overrides?.tools);
         try {
             const streamResponse = await axios.post<any>(
                 uri,

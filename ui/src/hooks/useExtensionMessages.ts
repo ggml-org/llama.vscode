@@ -45,6 +45,7 @@ export interface ExtensionMessageHandlers {
   onUpdateFileList: (update: FileListUpdate) => void;
   onUpdateContextFiles: (files: Map<string, string>) => void;
   onUpdateContextImage: (image: string) => void;
+  onUpdateContextAudio: (audio: string) => void;
   onUpdateRequestStats: (stats: RequestStats) => void;
   // A "Send to session" text was not accepted (no foreground session left), so
   // the UI can restore the draft instead of dropping it.
@@ -93,6 +94,9 @@ export const useExtensionMessages = (handlers: ExtensionMessageHandlers) => {
           break;
         case 'updateContextImage':
           current.onUpdateContextImage(message.image || '');
+          break;
+        case 'updateContextAudio':
+          current.onUpdateContextAudio(message.audio || '');
           break;
         case 'inSessionTextRejected':
           current.onInSessionTextRejected(

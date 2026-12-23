@@ -7,7 +7,7 @@ import { Chat } from "./types"
 import { Plugin } from './plugin';
 import * as fs from 'fs';
 import * as os from 'os';
-import { AGENT_COMMAND, HooksEvents, PREDEFINED_LISTS_KEYS, SUPPORTED_IMG_FILE_EXTS, TOOLS_DESC, UI_TEXT_KEYS } from "./constants";
+import { AGENT_COMMAND, HooksEvents, PREDEFINED_LISTS_KEYS, SUPPORTED_AUDIO_FILE_EXTS, SUPPORTED_IMG_FILE_EXTS, TOOLS_DESC, UI_TEXT_KEYS } from "./constants";
 import path from "path";
 import { DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS, resolveBoundedMaxOutputTokens } from './language-model-token-limits';
 import { PREDEFINED_LISTS } from "./lists";
@@ -219,7 +219,9 @@ export interface AgentSession {
     contexProjectFiles: Map<string,string>; // Per-session context files
     sentContextFiles: Map<string,string>;   // Per-session sent context
     contextImage: string;                 // Per-session image
+    contextAudio: string;                 // Per-session image
     sentContextImages: string[];          // Per-session sent images
+    sentContextAudios: string[];          // Per-session sent images
     confirmationState: string;            // Per-session state
     logDestination: LogDestination;       // Session-specific log destination
     options: AgentSessionOptions;         // Session options
@@ -272,7 +274,9 @@ export class LlamaAgent {
     public contexProjectFiles: Map<string,string> = new Map();
     public sentContextFiles: Map<string,string> = new Map();
     public contextImage: string = "";
+    public contextAudio: string ="";
     public sentContextImages: string[] = [];
+    public sentContextAudios: string[] = [];
     private abortController: AbortController | null = null;
     private isTlgrBotRequest: boolean = false;
     private agentInProgress: boolean = false;
@@ -577,6 +581,8 @@ export class LlamaAgent {
         this.sentContextFiles.clear();
         this.contextImage = "";
         this.sentContextImages = [];
+        this.contextAudio = "";
+        this.sentContextAudios = [];
         // Nothing references the imported drop files any more; remove the copies.
         void this.app.llamaWebviewProvider.cleanImportedDropFiles();
     }
@@ -591,6 +597,29 @@ export class LlamaAgent {
     
     removeContextProjectImage = () => {
         this.contextImage = "";
+    }
+
+    addContextProjectAudio = (audioPath: string) => {
+        this.contextAudio = audioPath;
+    }
+
+    removeContextProjectAudio = () => {
+        this.contextAudio = "";
+    }
+
+    selectAudioFile = async (): Promise<string> => {
+        // Single type .wav for now
+        const audioTypes = Object.keys(SUPPORTED_AUDIO_FILE_EXTS).map(k => k.replace('.', ''));
+        const uris = await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            openLabel: 'Select .wav File',
+            filters: { 'Audio Files': audioTypes },
+        });
+        
+        if (!uris || uris.length === 0) 
+            return "";
+
+        return  uris[0].fsPath;
     }
 
     selectImageFile = async (): Promise<string> => {
@@ -626,6 +655,10 @@ export class LlamaAgent {
 
     getContextProjecImage = () => {
         return this.contextImage;
+    }
+
+    getContextProjectAudio= () => {
+        return this.contextAudio;
     }
 
     /**
@@ -813,7 +846,9 @@ export class LlamaAgent {
         }
     }
 
-    public async summarizeToFitCurrentBudget(newMessage: ChatMessage = {role:"user", content:""}, imagePath = ""): Promise<boolean> {
+    public async summarizeToFitCurrentBudget(newMessage: ChatMessage = {role:"user", content:""}, imagePath = "", audioPath = ""): Promise<boolean> {
+        // Audio Fork/PR: Only one multimodal media slot considered. Main branch already does this for image.
+        const contentPath = imagePath == "" ? audioPath : imagePath;
         if (!this.app.configuration.chats_summarize_old_msgs) {
             return false;
         }
@@ -833,11 +868,11 @@ export class LlamaAgent {
             let newTokens: number | undefined = undefined;
             let promptTokens: number = 0;
             if (!summarizedAny) {
-                newTokens = await this.app.llamaServer.countToolsPromptTokens([newMessage], imagePath);
+                newTokens = await this.app.llamaServer.countToolsPromptTokens([newMessage], contentPath);
                 if (newTokens === undefined) newTokens = this.app.llamaServer.estimateToolsRequestTokens(newMessage)
                 promptTokens = this.lastReqTokens + newTokens; 
             } else {
-                let tokensAfterSummarize = await this.app.llamaServer.countToolsPromptTokens(this.messages, imagePath);
+                let tokensAfterSummarize = await this.app.llamaServer.countToolsPromptTokens(this.messages, contentPath);
                 if (tokensAfterSummarize === undefined) tokensAfterSummarize = this.app.llamaServer.estimateToolsRequestTokens(this.messages);
                 promptTokens = tokensAfterSummarize;
                 this.lastReqTokens = tokensAfterSummarize;
@@ -948,7 +983,9 @@ export class LlamaAgent {
             contexProjectFiles: new Map(this.contexProjectFiles),
             sentContextFiles: new Map(),
             contextImage: this.contextImage,
+            contextAudio: this.contextAudio,
             sentContextImages: [],
+            sentContextAudios: [],
             confirmationState: "",
             logDestination,
             options: resolvedOptions,
@@ -1124,6 +1161,12 @@ export class LlamaAgent {
                         : undefined;
                     waitingIndicator?.startWaitingIndicator();
                     
+                    const imageToSend = !session.sentContextImages.includes(session.contextImage)
+                                        ? session.contextImage : "";
+                    const audioToSend = !session.sentContextAudios.includes(session.contextAudio)
+                                        ? session.contextAudio : "";
+                    
+
                     let data: LlamaToolsResponse | undefined = await this.app.llamaServer.getAgentCompletion(
                         session.messages, 
                         false, 
@@ -1151,7 +1194,8 @@ export class LlamaAgent {
                             }
                         }, 
                         session.abortController?.signal, 
-                        !session.sentContextImages.includes(session.contextImage) ? session.contextImage : "",
+                        imageToSend,
+                        audioToSend,
                         session.iterations,
                         this.buildSessionOverrides(session)
                     );
@@ -1162,6 +1206,7 @@ export class LlamaAgent {
                         this.app.telegramBot.sendResponse(deltaBuffer); 
                     }
                     if (session.contextImage) session.sentContextImages.push(session.contextImage);
+                    if (session.contextAudio) session.sentContextAudios.push(session.contextAudio);
                     
                     if (!data) {
                         this.app.logger.addEventLog('AGENT', 'NO_RESPONSE', `iteration=${session.iterations}`);
@@ -1805,7 +1850,7 @@ export class LlamaAgent {
      * Generate summary using session-specific abort controller
      */
     private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[]): Promise<string> {
-        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", 0, this.buildSessionOverrides(session));
+        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", "", 0, this.buildSessionOverrides(session));
         if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary");
         
         return data?.choices[0]?.message?.content?.trim();
@@ -1942,10 +1987,12 @@ export class LlamaAgent {
             contexProjectFiles: this.contexProjectFiles,
             sentContextFiles: this.sentContextFiles,
             contextImage: this.contextImage,
+            contextAudio: this.contextAudio,
             sentContextImages: this.sentContextImages,
+            sentContextAudios: this.sentContextAudios,
             confirmationState: this.confirmationState,
             logDestination: logDest,
-            options: { background: false },
+            options: { background: false }, 
             defaultAgent: this.app.isAgentSelected() ? this.app.getAgent() : undefined
         };
     }
