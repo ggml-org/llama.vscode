@@ -73,6 +73,8 @@ const App: React.FC<AppProps> = () => {
   );
   const [contextFiles, setContextFiles] = useState<Map<string, string>>(new Map());
   const [imagePath, setContextImage] = useState<string>("");
+  const [audioPath, setContextAudio] = useState<string>("");
+
   // Host-only features: the "Llama app" provider exists on Windows and macOS
   // only. Defaults to false, so the entry point simply appears once the
   // extension has confirmed support instead of being offered and then failing.
@@ -178,6 +180,9 @@ const App: React.FC<AppProps> = () => {
           break;
         case 'updateContextImage':
           setContextImage(message.image || "");
+          break;
+        case 'updateContextAudio':
+          setContextAudio(message.audio || "");
           break;
         case 'updateHostInfo':
           setLlamaAppSupported(Boolean(message.llamaAppSupported));
@@ -424,6 +429,8 @@ const App: React.FC<AppProps> = () => {
             contextFiles={contextFiles}
             setContextFiles={setContextFiles}
             imagePath={imagePath}
+            audioPath={audioPath}
+            setContextAudio={setContextAudio}
             setContextImage={setContextImage}
           />
         </div>

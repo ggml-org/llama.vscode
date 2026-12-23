@@ -108,6 +108,9 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
                     ["selectImageFile", this.selectImageFile],
                     ["addContextProjectImage", this.addContextProjectImage],
                     ["removeContextProjectImage", this.removeContextProjectImage],
+                    ["selectAudioFile", this.selectAudioFile],
+                    ["addContextProjectAudio", this.addContextProjectAudio],
+                    ["removeContextProjectAudio", this.removeContextProjectAudio],
                     ["addEditedAgentTool", this.addEditedAgentTool],
                     ["removeEditedAgentTool", this.removeEditedAgentTool],
                     ["saveEditAgent", this.saveEditAgent],
@@ -337,8 +340,6 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
     showEnvView = async (message: any, webviewView: vscode.WebviewView) => {
         this.showEnvViewInUi();
     }
-
-    
     
     showAgentView = async (message: any, webviewView: vscode.WebviewView) => {
         this.showAgentViewInUi();
@@ -817,7 +818,7 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             files: Array.from(updatedContextFiles.entries())
         });
     }
-     
+    
     selectImageFile = async (message: any, webviewView: vscode.WebviewView) => {
         var selImgPath = await this.app.llamaAgent.selectImageFile();
         this.app.llamaAgent.addContextProjectImage(selImgPath)
@@ -825,6 +826,15 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             command: 'updateContextImage',
             image: selImgPath
         });
+    }
+
+    selectAudioFile = async (message: any, webviewView: vscode.WebviewView) => {
+        const selAudioPath = await this.app.llamaAgent.selectAudioFile();
+        this.app.llamaAgent.addContextProjectAudio(selAudioPath);
+        webviewView.webview.postMessage({ 
+            command: 'updateContextAudio',
+            audio: selAudioPath
+        }); 
     }
      
     addContextProjectImage = async (message: any, webviewView: vscode.WebviewView) => {
@@ -836,6 +846,16 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             image: contextImage
         });
     }
+
+    addContextProjectAudio = async (message: any, webviewView: vscode.WebviewView) => {
+        let audioPath = message.audio;
+        this.app.llamaAgent.addContextProjectAudio(audioPath);
+        const contextAudio = this.app.llamaAgent.getContextProjectAudio();
+        webviewView.webview.postMessage({
+            command: 'updateContextAudio',
+            audio: contextAudio
+        });
+    };
      
     removeContextProjectImage = async (message: any, webviewView: vscode.WebviewView) => {
         this.app.llamaAgent.removeContextProjectImage();
@@ -844,6 +864,14 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             files: ""
         });
     }
+
+    removeContextProjectAudio = async (message: any, webviewView: vscode.WebviewView) => {
+        this.app.llamaAgent.removeContextProjectAudio();
+        webviewView.webview.postMessage({
+            command: 'updateContextAudio',
+            audio: "",
+        });
+    };
      
     addEditedAgentTool = async (message: any, webviewView: vscode.WebviewView) => {
         let toolsNames = message.fileLongName.split("|");
@@ -1170,6 +1198,10 @@ export class LlamaWebviewProvider implements vscode.WebviewViewProvider {
             command: 'updateContextImage',
             image: ""
         });
+        webviewView.webview.postMessage({
+            command: 'updateContextAudio',
+            audio: ""
+        })
     }
 
     public addEditAgnt(agent: Agent) {

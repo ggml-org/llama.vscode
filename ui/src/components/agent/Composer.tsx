@@ -3,7 +3,7 @@ import ContextChips from './ContextChips';
 import PermissionsModeButton from './PermissionsModeButton';
 import { isTriggerPosition, PickerTrigger, replaceRange } from '../../utils/pickerItems';
 import { DEFAULT_PERMISSIONS_MODES, PermissionsMode, PermissionsModeInfo } from '../../utils/permissionsMode';
-import { ImageIcon, QueueIcon, SendIcon, StopIcon, WrenchIcon } from '../common/Icons';
+import { AudioIcon, ImageIcon, QueueIcon, SendIcon, StopIcon, WrenchIcon } from '../common/Icons';
 
 interface ComposerProps {
   inputText: string;
@@ -17,6 +17,7 @@ interface ComposerProps {
   onAddFile: (trigger?: PickerTrigger | null) => void;
   onAddCommand: (trigger?: PickerTrigger | null) => void;
   onAddImage: () => void;
+  onAddAudio: () => void;
   onConfigureTools: () => void;
   // Same actions as the "..." menu entries "Select Agent..." / "Select Tools Model..."
   onSelectAgent: () => void;
@@ -33,9 +34,11 @@ interface ComposerProps {
   currentToolsModel: string;
   contextFiles: Map<string, string>;
   imagePath: string;
+  audioPath: string;
   onOpenContextFile: (fileLongName: string) => void;
   onRemoveContextFile: (fileLongName: string) => void;
   onRemoveContextImage: (imagePath: string) => void;
+  onRemoveContextAudio: (audioPath: string) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement>;
 }
 
@@ -51,6 +54,7 @@ const Composer: React.FC<ComposerProps> = ({
   onAddFile,
   onAddCommand,
   onAddImage,
+  onAddAudio,
   onConfigureTools,
   onSelectAgent,
   onSelectToolsModel,
@@ -63,9 +67,11 @@ const Composer: React.FC<ComposerProps> = ({
   currentToolsModel,
   contextFiles,
   imagePath,
+  audioPath,
   onOpenContextFile,
   onRemoveContextFile,
   onRemoveContextImage,
+  onRemoveContextAudio,
   textareaRef
 }) => {
   const hasText = inputText.trim().length > 0;
@@ -157,9 +163,11 @@ const Composer: React.FC<ComposerProps> = ({
       <ContextChips
         contextFiles={contextFiles}
         imagePath={imagePath}
+        audioPath={audioPath}
         onOpenFile={onOpenContextFile}
         onRemoveFile={onRemoveContextFile}
         onRemoveImage={onRemoveContextImage}
+        onRemoveAudio={onRemoveContextAudio}
       />
 
       <textarea
@@ -187,6 +195,18 @@ const Composer: React.FC<ComposerProps> = ({
             <ImageIcon />
             <span className="tool-btn-label">Image</span>
           </button>
+
+          <button
+            type="button"
+            className="tool-btn"
+            onClick={onAddAudio}
+            title="Select audio file (.wav or .mp3). Make sure the model supports audio input."
+            aria-label="Add an audio file to the context"
+          >
+            <AudioIcon />
+            <span className="tool-btn-label">Audio</span>
+          </button>
+
           <button type="button" className="tool-btn" onClick={onConfigureTools} title="Select the tools available to the agent">
             <WrenchIcon />
             <span className="tool-btn-label">Tools</span>

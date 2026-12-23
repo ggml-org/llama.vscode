@@ -12,6 +12,10 @@ import { Application } from '../../application';
 
 class MockApplication {
 	eventLogs: string[] = [];
+	// Token bookings that reached the chat (total, prompt, completion, cached, cost).
+	tokenBookings: number[][] = [];
+	lastReqTokens: number | undefined;
+	requestsInfoUpdates = 0;
 
 	configuration = {
 		ai_api_version: 'v1',
@@ -43,9 +47,33 @@ class MockApplication {
 		logBudgetFallback: () => undefined,
 	};
 
-	getToolsModel() {
+	llamaAgent = {
+		setLastReqTokens: (tokens: number) => {
+			this.lastReqTokens = tokens;
+		},
+	};
+
+	chatService = {
+		updateChatTokens: (_chat: unknown, total: number, prompt: number, completion: number, cached: number, cost: number) => {
+			this.tokenBookings.push([total, prompt, completion, cached, cost]);
+		},
+	};
+
+	llamaWebviewProvider = {
+		updateRequestsInfoInView: () => {
+			this.requestsInfoUpdates += 1;
+		},
+	};
+
+	// Arrow properties (not methods): tests build a LlamaServer app with
+	// `{ ...app, ... }`, which drops prototype methods.
+	getChat = () => {
+		return { id: 'test-chat' };
+	};
+
+	getToolsModel = () => {
 		return undefined;
-	}
+	};
 }
 
 function streamByByte(event: string): Readable {
@@ -345,8 +373,14 @@ suite('LlamaChatModelProvider Test Suite', () => {
 	};
 
 	test('returns the JSON error of a failed streamed agent request', async () => {
-		assert.deepStrictEqual(await agentError(400, JSON.stringify({ error: contextSizeError })), contextSizeError);
-		assert.deepStrictEqual(await agentError(404, '{"error":"model not found"}'), { message: 'model not found' });
+		assert.deepStrictEqual(await agentError(400, JSON.stringify({ error: contextSizeError })), {
+			message: contextSizeError.message,
+			type: 'exceed_context_size_error',
+			status: 400,
+			n_prompt_tokens: 5000,
+			n_ctx: 4096,
+		});
+		assert.deepStrictEqual(await agentError(404, '{"error":"model not found"}'), { message: 'model not found', status: 404 });
 	});
 
 	test('keeps the HTTP status when the error body of an agent request is not JSON', async () => {
@@ -392,6 +426,179 @@ suite('LlamaChatModelProvider Test Suite', () => {
 		const error = await chatError(401, { code: 401, message: 'Invalid API Key', type: 'authentication_error' });
 		assert.strictEqual(error.code, vscode.LanguageModelError.NoPermissions().code);
 		assert.strictEqual(error.message, 'Invalid API Key');
+	});
+
+	test('streams content deltas of a failing agent turn but discards the partial answer', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		axios.post = (async () => ({
+			data: streamByByte(
+				'data: ' + JSON.stringify({ choices: [{ delta: { content: 'Here is the ' } }] }) + '\n\n' +
+				'data: ' + JSON.stringify({ choices: [{ delta: { content: 'answer' } }] }) + '\n\n' +
+				'data: ' + JSON.stringify({ error: { message: 'Server crashed' } }) + '\n\n' +
+				'data: {"choices":[{"delta":{"content":"late"}}]}\n\ndata: [DONE]\n\n'
+			),
+		})) as typeof axios.post;
+
+		const deltas: string[] = [];
+		const result = await server.getAgentCompletion([], false, text => deltas.push(text));
+
+		// The user saw the tokens as they arrived...
+		assert.deepStrictEqual(deltas, ['Here is the ', 'answer']);
+		// ...but the unfinished answer never becomes the assistant message.
+		assert.strictEqual(result?.error?.message, 'Server crashed');
+		assert.strictEqual(result?.choices[0].finish_reason, 'error');
+		assert.strictEqual(result?.choices[0].message.content, null);
+		// Nothing after the error is streamed.
+		assert.ok(!deltas.includes('late'));
+	});
+
+	test('normalises stream errors of any shape into a printable message', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+
+		// A bare string, an empty object and an object without `message` are the
+		// three shapes the old `typeof message === 'string' ? ... : String(...)`
+		// handling turned into "[object Object]".
+		const cases: { sent: unknown; message: string }[] = [
+			{ sent: 'upstream is down', message: 'upstream is down' },
+			{ sent: {}, message: '{}' },
+			{ sent: { code: 500 }, message: '{"code":500}' },
+		];
+		for (const { sent, message } of cases) {
+			axios.post = (async () => ({
+				data: streamByByte('data: ' + JSON.stringify({ error: sent }) + '\n\ndata: [DONE]\n\n'),
+			})) as typeof axios.post;
+
+			const result = await server.getAgentCompletion([], false);
+			assert.strictEqual(result?.error?.message, message);
+			assert.strictEqual(result?.choices[0].finish_reason, 'error');
+			assert.strictEqual(result?.choices[0].message.content, null);
+		}
+	});
+
+	test('books the spent tokens and keeps usage when an agent stream fails', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		const usage = {
+			prompt_tokens: 3000,
+			completion_tokens: 20,
+			total_tokens: 3020,
+			prompt_tokens_details: { cached_tokens: 12 },
+			cost_usd: 0.5,
+		};
+		const timings = { prompt_n: 3000, predicted_n: 20, cache_n: 0 };
+		const error = { message: 'Context exceeded', type: 'exceed_context_size_error', n_prompt_tokens: 4097, n_ctx: 4096 };
+		axios.post = (async () => ({
+			data: streamByByte(
+				'data: ' + JSON.stringify({ choices: [{ delta: { content: 'partial' } }] }) + '\n\n' +
+				'data: ' + JSON.stringify({ usage, timings }) + '\n\n' +
+				'data: ' + JSON.stringify({ error }) + '\n\n' +
+				'data: [DONE]\n\n'
+			),
+		})) as typeof axios.post;
+
+		const result = await server.getAgentCompletion([], false);
+
+		// The response still carries the error (with the fields the agent
+		// branches on) AND the usage that was already reported by the provider.
+		assert.deepStrictEqual(result?.error, error);
+		assert.deepStrictEqual(result?.usage, usage);
+		assert.deepStrictEqual(result?.timings, timings);
+		// The prompt was sent, so the tokens must be booked despite the failure.
+		assert.deepStrictEqual(app.tokenBookings, [[3020, 3000, 20, 12, 0.5]]);
+		assert.strictEqual(app.lastReqTokens, 3020);
+	});
+
+	test('books the spent tokens when a failing agent stream reports only timings', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		const timings = { prompt_n: 3000, predicted_n: 20, cache_n: 150 };
+		axios.post = (async () => ({
+			data: streamByByte(
+				'data: ' + JSON.stringify({ timings }) + '\n\n' +
+				'data: ' + JSON.stringify({ error: { message: 'Server crashed' } }) + '\n\n' +
+				'data: [DONE]\n\n'
+			),
+		})) as typeof axios.post;
+
+		const result = await server.getAgentCompletion([], false);
+
+		assert.strictEqual(result?.error?.message, 'Server crashed');
+		assert.deepStrictEqual(result?.timings, timings);
+		// prompt_n + predicted_n + cache_n, with the prompt side as
+		// prompt_n + cache_n - the same split a successful turn books.
+		assert.deepStrictEqual(app.tokenBookings, [[3170, 3150, 20, 150, 0]]);
+		assert.strictEqual(app.lastReqTokens, 3170);
+	});
+
+	test('does not book tokens on the chat when the session is a background one', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		axios.post = (async () => ({
+			data: streamByByte(
+				'data: ' + JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }) + '\n\n' +
+				'data: ' + JSON.stringify({ error: { message: 'Context exceeded' } }) + '\n\ndata: [DONE]\n\n'
+			),
+		})) as typeof axios.post;
+
+		const result = await server.getAgentCompletion([], false, undefined, undefined, '', 0, { trackChatTokens: false });
+
+		assert.strictEqual(result?.error?.message, 'Context exceeded');
+		// Background sessions must not touch the chat the user is looking at.
+		assert.deepStrictEqual(app.tokenBookings, []);
+		assert.strictEqual(app.lastReqTokens, undefined);
+	});
+
+	test('logs the normalised stream error with the context numbers', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		const error = { message: 'Context exceeded', type: 'exceed_context_size_error', n_prompt_tokens: 4097, n_ctx: 4096 };
+		axios.post = (async () => ({
+			data: streamByByte('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n'),
+		})) as typeof axios.post;
+
+		await server.getAgentCompletion([], false);
+
+		const errorLog = app.eventLogs.find(entry => entry.includes('TOOLS_STREAM_POST_ERROR'));
+		assert.ok(errorLog, `expected a TOOLS_STREAM_POST_ERROR event, got: ${JSON.stringify(app.eventLogs)}`);
+		assert.match(errorLog!, /error=Context exceeded/);
+		assert.match(errorLog!, /type=exceed_context_size_error/);
+		assert.match(errorLog!, /n_prompt_tokens=4097/);
+		assert.match(errorLog!, /n_ctx=4096/);
+
+		// No spurious "Stream error during generation" from the teardown.
+		assert.ok(!app.eventLogs.some(entry => entry.includes('Stream error during generation')));
 	});
 
 	test('logs per-turn usage from a usage-only final SSE chunk', async () => {
