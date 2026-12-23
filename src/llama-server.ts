@@ -955,9 +955,9 @@ export class LlamaServer {
 
     private extractApiError(error: unknown): LlamaApiError {
         if (axios.isAxiosError(error)) {
-            const responseData = error.response?.data as { error?: LlamaApiError } | undefined;
+            const responseData = error.response?.data as { error?: LlamaApiError | string } | undefined;
             if (responseData?.error) {
-                return responseData.error;
+                return typeof responseData.error === 'string' ? { message: responseData.error } : responseData.error;
             }
 
             return {
@@ -1304,6 +1304,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                 });
             });
         } catch (err) {
+            await Utils.readStreamedErrorBody(err, abortSignal);
             this.logApiError('TOOLS_STREAM', 'POST', uri, err, `model=${model || 'none'}`, trace);
             return this.createErrorResponse(this.extractApiError(err));
         }

@@ -259,6 +259,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 { ...requestConfig, responseType: 'stream' as const, signal: abortController.signal }
             );
         } catch (error) {
+            await Utils.readStreamedErrorBody(error, abortController.signal);
             this.logProviderApiError('CHAT_COMPLETIONS_POST_ERROR', completionsUrl, error, trace, `model=${model.id}`);
             throw this.toProviderError(this.extractProviderApiError(error), error);
         }
@@ -999,18 +1000,17 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
     private extractProviderApiError(error: unknown): ProviderApiError {
         if (axios.isAxiosError(error)) {
             const responseData = error.response?.data as { error?: ProviderApiError } | ProviderApiError | undefined;
+            // The body usually has no status, but toProviderError needs it
+            const httpStatus = typeof error.response?.status === 'number' ? { status: error.response.status } : {};
             if (responseData && typeof responseData === 'object' && 'error' in responseData && responseData.error) {
-                return this.normalizeProviderApiError(responseData.error);
+                return { ...httpStatus, ...this.normalizeProviderApiError(responseData.error) };
             }
 
             if (responseData && typeof responseData === 'object' && 'message' in responseData) {
-                return this.normalizeProviderApiError(responseData);
+                return { ...httpStatus, ...this.normalizeProviderApiError(responseData) };
             }
 
-            return this.normalizeProviderApiError({
-                message: error.message,
-                ...(typeof error.response?.status === 'number' && { status: error.response.status }),
-            });
+            return this.normalizeProviderApiError({ message: error.message, ...httpStatus });
         }
 
         if (error instanceof Error) {

@@ -5,6 +5,9 @@ import path from 'path';
 import { Env, LlmModel } from './types'
 import * as https from 'https';
 import * as http from 'http';
+import { addAbortSignal, Readable } from 'stream';
+import { text } from 'stream/consumers';
+import axios from 'axios';
 import { URL } from 'url';
 import { Application } from "./application";
 import { UI_TEXT_KEYS } from "./constants";
@@ -682,6 +685,22 @@ export class Utils {
         // with the web_browser tool: removes page chrome, scripts, styles and markup,
         // keeps headings/list structure and decodes entities.
         return HtmlText.toText(html).replace(/\s+/g, ' ').trim();
+    }
+
+    /**
+     * With responseType 'stream' axios leaves the body of a failed request as an
+     * unread stream. Replaces it with the parsed JSON, so the error details of
+     * the server can be used. A body that is not JSON is ignored.
+     */
+    static readStreamedErrorBody = async (error: unknown, signal?: AbortSignal): Promise<void> => {
+        if (!axios.isAxiosError(error) || !(error.response?.data instanceof Readable)) return;
+        const body = error.response.data;
+        try {
+            // axios stops listening to the signal once the request has failed
+            error.response.data = JSON.parse(await text(signal ? addAbortSignal(signal, body) : body));
+        } catch {
+            error.response.data = undefined;
+        }
     }
 
     static trimTrailingSlash = (s: string): string => {
