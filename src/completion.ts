@@ -224,7 +224,12 @@ export class Completion {
         // truncate the suggestion if the first line is empty
         if (suggestionLines.length == 1 && suggestionLines[0].trim() == "") return true;
 
-        // if cursor on the last line don't discard
+        // A single-line echo can omit the document's trailing whitespace, even at EOF.
+        if (suggestionLines.length === 1 && (suggestionLines[0] === lineSuffix || suggestionLines[0] === lineSuffix.trimEnd())) {
+            return true;
+        }
+
+        // All remaining checks need a following line.
         if (position.line == document.lineCount - 1) return false;
 
         // ... and the next lines are repeated
@@ -233,9 +238,6 @@ export class Completion {
             && (suggestionLines[0].trim() == "" || suggestionLines[0].trim() == lineSuffix.trim())
             && suggestionLines.slice(1).every((value, index) => value === document.lineAt((position.line + 1) + index).text))
             return true;
-
-        // truncate the suggestion if it repeats the suffix
-        if (suggestionLines.length == 1 && suggestionLines[0] == lineSuffix) return true;
 
         // find the first non-empty line (strip whitespace)
         let firstNonEmptyDocLine = position.line + 1;
