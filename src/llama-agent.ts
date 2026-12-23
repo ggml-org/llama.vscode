@@ -1254,14 +1254,25 @@ export class LlamaAgent {
                     }
                  
                     session.logDestination.append("  \nTotal iterations: " + session.iterations + "  \n");
-                    
+
                     if (session.startedAt < this.lastStopRequestTime) {
                         this.prepareSessionStopForSession(session, "Session stopped.");
                         return "agent stopped";
                     }
-                    
-                    session.messages.push(data.choices[0].message as ChatMessage);
-                    
+
+                    // A failed turn carries no assistant answer: pushing it would
+                    // put the error text itself into the conversation history and
+                    // the model would continue from its own error message. The
+                    // error is still what the session returns to its caller.
+                    const isErrorTurn = finishReason?.toLowerCase().trim() === 'error';
+                    if (!isErrorTurn) {
+                        session.messages.push(data.choices[0].message as ChatMessage);
+                    } else {
+                        // Same message the log line below reports (the provider
+                        // puts it in both `error` and `choices[0].error`).
+                        session.response = data.error?.message ?? data.choices[0].error?.message ?? session.response;
+                    }
+
                     // A text queued with "Send to session" must reach the agent
                     // even when this answer ends without a tool call (the model
                     // may simply have finished): only then may the loop stop.
@@ -1269,8 +1280,12 @@ export class LlamaAgent {
                         && finishReason != "tool_calls" 
                         && !(data.choices[0].message.tool_calls && data.choices[0].message.tool_calls.length > 0)){
                         session.logDestination.append("  \n" + "Finish reason: " + finishReason);
-                        if (finishReason?.toLowerCase().trim() == "error" && data.choices[0].error) {
-                            session.logDestination.append("Error: " + data.choices[0].error.message + "  \n" + data?.error?.message + "  \n");
+                        if (isErrorTurn) {
+                            // One line: the same error is in both places, and
+                            // session.response already carries it back to the caller.
+                            if (session.response) {
+                                session.logDestination.append("Error: " + session.response + "  \n");
+                            }
                         }
                         
                         let stopResult: EventResult = {stopLoop: false, stopTool: false, resultInfo: "", continueLoop: false};
