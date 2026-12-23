@@ -445,6 +445,8 @@ export enum OpenAiProvidersKeys {
   NiceAI = 'NiceAI...',
   OpenLux = 'OpenLux...',
   Hopscotch = 'Hopscotch...',
+  MoonshotAI = 'Moonshot AI...',
+  Kunavo = 'Kunavo...',
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
   Custom = 'Custom...'
@@ -485,10 +487,67 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.NiceAI]: "https://api.niceai.dev",
   [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
   [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
+  [OpenAiProvidersKeys.MoonshotAI]: "https://api.moonshot.ai",
+  [OpenAiProvidersKeys.Kunavo]: "https://api.kunavo.com",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
+
+// Provider specific rules for the model discovery call
+// `GET <endpoint>/v1/models` used by "Add ... model from OpenAI compatible
+// provider...". Keyed by the provider endpoint (the same string that is stored
+// in the added model as `endpoint` and used as the api key id), so a provider
+// row is added here instead of special-casing it in the strategy.
+export interface OpenAiCompDiscoveryOptions {
+  // An api key is needed even before a model is selected: ask for it before
+  // the discovery request instead of letting the request fail without it.
+  requireKey?: boolean;
+  // The provider is offered only for this model type (the provider is hidden
+  // from the picker of every other model type).
+  modelType?: ModelType;
+  // Keeps only the catalog rows which are usable models. Some providers list
+  // image, video and audio models in the same catalog as the chat models.
+  includeModel?: (model: unknown) => boolean;
+}
+
+// Inlcude the provider ONLY if a key is required for showing the models list or if models list should be filtered
+export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOptions>> = {
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ApiRoute]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Cheapaimodel]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lunomi]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.WorldRouter]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Scrokroad]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.NiceAI]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OpenLux]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.MoonshotAI]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
+    requireKey: true,
+    modelType: ModelType.Tools,
+    // The same catalog also lists image, video and audio models.
+    includeModel: model => (model as { kunavo?: { endpoint?: string } } | null)?.kunavo?.endpoint === "chat",
+  },
+};
+
+// Looks up the discovery options of an endpoint, ignoring a trailing slash
+// (a custom endpoint may be typed with one).
+export function getOpenAiCompDiscovery(endpoint: string | undefined): OpenAiCompDiscoveryOptions | undefined {
+  const base = (endpoint ?? "").trim().replace(/\/+$/, "");
+  return base ? OPENAI_COMP_DISCOVERY[base] : undefined;
+}
+
+// A provider with a `modelType` is offered only for that model type; a provider
+// without one (and the Custom endpoint) is offered for all model types.
+export function isOpenAiCompProviderAvailableForModelType(endpoint: string | undefined, modelType: ModelType | undefined): boolean {
+  const requiredType = getOpenAiCompDiscovery(endpoint)?.modelType;
+  return requiredType ? requiredType === modelType : true;
+}
 
 export const SUPPORTED_IMG_FILE_EXTS: { [key: string]: string } = {
     '.jpeg': 'image/jpeg',
@@ -497,9 +556,12 @@ export const SUPPORTED_IMG_FILE_EXTS: { [key: string]: string } = {
     '.webp': 'image/webp'
 } as const;
 
-// Audio tested succesfully with llama.cpp was .wav. add more later
+// Audio containers the agent can attach as context. The `input_audio.format`
+// sent to the provider (and the dialog filters) are derived from these keys, so
+// adding a row is enough - never hardcode the format elsewhere.
 export const SUPPORTED_AUDIO_FILE_EXTS: { [key: string]: string } = {
     '.wav': 'audio/wav',
+    '.mp3': 'audio/mpeg',
 } as const;
 
 // Text file extensions the agent can read as context. Mirrors

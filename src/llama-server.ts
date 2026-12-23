@@ -25,6 +25,7 @@ import {
     resolveModelTokenLimits,
     ResolvedModelTokenLimits,
 } from './language-model-token-limits';
+import { extractProviderApiError, normalizeProviderApiError, ProviderApiError } from './services/provider-api-error';
 
 const STATUS_OK = 200;
 
@@ -178,7 +179,7 @@ export interface LlamaToolsResponse {
     };
 }
 
-interface LlamaApiError {
+interface LlamaApiError extends ProviderApiError {
     message: string;
     type?: string;
     n_prompt_tokens?: number;
@@ -580,24 +581,29 @@ export class LlamaServer {
         }
         if (audioPath && fs.existsSync(audioPath)) {
             let audioType = "";
+            let audioFormat = "";
             for (const suffix in SUPPORTED_AUDIO_FILE_EXTS) {
                 if (audioPath.toLowerCase().endsWith(suffix)) {
                     audioType = SUPPORTED_AUDIO_FILE_EXTS[suffix];
+                    // `input_audio.format` is the bare container name ("wav",
+                    // "mp3"), derived from the same suffix table so adding a
+                    // format cannot leave it hardcoded.
+                    audioFormat = suffix.replace(/^\./, '').toLowerCase();
                     break;
                 }
             }
-            if (audioType) {
+            if (audioType && audioFormat) {
                 const audioBuffer = fs.readFileSync(audioPath);
                 const base64Audio = audioBuffer.toString('base64');
                 const audioMessage = {
                     role: 'user',
                     content: [
-                        { type: 'text', text: 'Here is an attached audio file (.wav):' },
+                        { type: 'text', text: `Here is an attached audio file (.${audioFormat}):` },
                         {
                             type: 'input_audio',
                             input_audio: {
                                 data: base64Audio,
-                                format: 'wav',
+                                format: audioFormat,
                             },
                         },
                     ],
@@ -633,7 +639,7 @@ export class LlamaServer {
     }
 
 
-    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", audioPath: string="", iterationsCount = 0, endpoint = "", toolNames?: string[]) {
+    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "", toolNames?: string[], audioPath = "") {
         this.app.tools.addSelectedTools();
         let toolChoice = "auto";
         // A per-command tool selection replaces the globally enabled set; the
@@ -734,7 +740,17 @@ export class LlamaServer {
         this.app.logger.addEventLog(
             'API',
             `${label}_${method}_ERROR`,
-            [url, this.formatTraceDetails(trace), details, `error=${apiError.message}`].filter(Boolean).join(' | ')
+            [
+                url,
+                this.formatTraceDetails(trace),
+                details,
+                `error=${apiError.message}`,
+                // The type and the context numbers are what the agent branches
+                // on, so they must survive into the log.
+                apiError.type ? `type=${apiError.type}` : '',
+                typeof apiError.n_prompt_tokens === 'number' ? `n_prompt_tokens=${apiError.n_prompt_tokens}` : '',
+                typeof apiError.n_ctx === 'number' ? `n_ctx=${apiError.n_ctx}` : '',
+            ].filter(Boolean).join(' | ')
         );
     }
 
@@ -887,8 +903,8 @@ export class LlamaServer {
     async applyToolsTemplate(
         messages: ChatMessage[],
         imagePath = "",
-        audioPath = "",
-        requestDetails?: RequestDetailsOverride
+        requestDetails?: RequestDetailsOverride,
+        audioPath = ""
     ): Promise<string | undefined> {
         const { endpoint, model, requestConfig, trace, tools, toolChoice } = this.resolveRequestDetails(requestDetails);
         if (!endpoint) {
@@ -938,7 +954,7 @@ export class LlamaServer {
         return this.countTextTokens(messages, requestDetails);
     }
 
-    async countTextTokens(messages: ChatMessage[]   , requestDetails?: RequestDetailsOverride): Promise<number | undefined> {
+    async countTextTokens(messages: ChatMessage[], requestDetails?: RequestDetailsOverride): Promise<number | undefined> {
         const { endpoint, requestConfig, trace } = this.resolveRequestDetails(requestDetails);
         if (!endpoint) {
             return undefined;
@@ -974,7 +990,10 @@ export class LlamaServer {
     private createErrorResponse(error: LlamaApiError): LlamaToolsResponse {
         return {
             choices: [{
-                message: { role: 'assistant', content: error.message },
+                // No content: an error is reported through `error`, never as an
+                // assistant turn. Returning it as content let a failed request
+                // be pushed into the conversation history verbatim.
+                message: { role: 'assistant', content: null },
                 finish_reason: 'error',
                 error,
             }],
@@ -983,23 +1002,7 @@ export class LlamaServer {
     }
 
     private extractApiError(error: unknown): LlamaApiError {
-        if (axios.isAxiosError(error)) {
-            const responseData = error.response?.data as { error?: LlamaApiError } | undefined;
-            if (responseData?.error) {
-                return responseData.error;
-            }
-
-            return {
-                message: error.message,
-                ...(typeof error.response?.status === 'number' && { status: error.response.status }),
-            };
-        }
-
-        if (error instanceof Error) {
-            return { message: error.message };
-        }
-
-        return { message: String(error) };
+        return extractProviderApiError(error);
     }
 
 private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
@@ -1114,9 +1117,12 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         onDelta?: (delta: string) => void,
         abortSignal?: AbortSignal,
         imagePath = "",
-        audioPath = "",
         iterationsCount = 0,
-        overrides?: AgentRequestOverrides
+        overrides?: AgentRequestOverrides,
+        // Appended last on purpose: callers (and test mocks) pass these
+        // positionally, so inserting the new media slot mid-list would silently
+        // shift `iterationsCount`/`overrides`.
+        audioPath = ""
     ): Promise<LlamaToolsResponse | undefined> => {
         // A per-command tools model replaces the selected one for the whole
         // request; without an override the default details are used unchanged.
@@ -1146,9 +1152,9 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
 
         // Streaming branch for tools/agent calls
-        request = this.createToolsRequestPayload(messages, model, true, imagePath, audioPath, iterationsCount, endpoint, overrides?.tools);
+        request = this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint, overrides?.tools, audioPath);
         try {
-            const streamResponse = await axios.post<any>(
+            const streamResponse = await axios.post<Readable>(
                 uri,
                 request,
                 { ...requestConfig, responseType: 'stream' as const, signal: abortSignal }
@@ -1158,7 +1164,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
             this.app.tools.clearToolSearch();
 
             return await new Promise<LlamaToolsResponse | undefined>((resolve) => {
-                const readable = streamResponse.data as Readable;
+                const readable = streamResponse.data;
                 let buffer = "";
                 let fullContent = "";
                 let finishReason: string | undefined = undefined;
@@ -1166,10 +1172,12 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                 const message: any = { role: 'assistant', content: null as string | null };
                 let responseData: Partial<LlamaToolsResponse> = {};
 
-                const finalize = () => {
-                    message.content = fullContent || null;
-                    if (toolCalls.length > 0) message.tool_calls = toolCalls;
-
+                // Books the tokens of this turn on the chat the session belongs
+                // to. Also called when the provider fails mid-stream: the prompt
+                // was sent and the tokens were spent even though no answer came
+                // back, so dropping the accounting would make the most expensive
+                // failures (context overflows) invisible in the cost table.
+                const recordTokenUsage = () => {
                     // Extract total_tokens from usage and set in llamaAgent.
                     // Background sessions must not book their tokens on the chat
                     // the user is looking at (wrong chat, wrong price table).
@@ -1207,6 +1215,13 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                             this.app.llamaWebviewProvider.updateRequestsInfoInView()
                         }
                     }
+                };
+
+                const finalize = () => {
+                    message.content = fullContent || null;
+                    if (toolCalls.length > 0) message.tool_calls = toolCalls;
+
+                    recordTokenUsage();
 
                     resolve({
                         choices: [{
@@ -1217,10 +1232,21 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     });
                 };
 
+                // Ends the response stream without finalizing a partial answer.
+                // Every listener goes, including 'error': a stream error queued
+                // behind the one already reported would otherwise log a second,
+                // spurious "Stream error during generation".
+                const teardownStream = () => {
+                    readable.removeAllListeners();
+                    // Swallow anything the transport still emits after destroy().
+                    readable.on('error', () => undefined);
+                    readable.destroy();
+                };
+
                 // Handle abort signal
                 if (abortSignal) {
                     abortSignal.addEventListener('abort', () => {
-                        (readable as any).destroy?.();
+                        teardownStream();
                         resolve(undefined);
                     });
                 }
@@ -1244,7 +1270,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     const payload = trimmed.slice(5).trim();
                     if (payload === '[DONE]') {
                         finalize();
-                        readable.removeAllListeners();
+                        teardownStream();
                         return true;
                     }
                     try {
@@ -1256,13 +1282,20 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                         // a partial response (including incomplete tool calls).
                         const streamError = json.error || choice?.error;
                         if (streamError) {
-                            const error = typeof streamError.message === 'string'
-                                ? streamError : { message: String(streamError) };
-                            this.logApiError('TOOLS_STREAM', 'POST', uri, new Error(error.message), `model=${model || 'none'}`, trace);
-                            resolve(this.createErrorResponse(error));
-                            readable.removeAllListeners('data');
-                            readable.removeAllListeners('end');
-                            readable.destroy();
+                            // normalizeProviderApiError (not simply
+                            // `typeof message === 'string'`) so an unknown shape
+                            // yields readable JSON instead of "[object Object]",
+                            // and so `type`/`n_ctx`/`n_prompt_tokens` survive for
+                            // the agent's context-overflow handling.
+                            const error = normalizeProviderApiError(streamError);
+                            // The raw object, not `new Error(...)`: extractApiError
+                            // would strip `type`/`n_ctx` from the event log.
+                            this.logApiError('TOOLS_STREAM', 'POST', uri, error, `model=${model || 'none'}`, trace);
+                            // The prompt was sent and the tokens were spent: book
+                            // them before the partial response is thrown away.
+                            recordTokenUsage();
+                            resolve({ ...this.createErrorResponse(error), ...responseData, error });
+                            teardownStream();
                             return true;
                         }
                         if (!choice) return false;
@@ -1330,6 +1363,10 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                 readable.on('error', () => {
                     this.logApiError('TOOLS_STREAM', 'POST', uri, { message: 'Stream error during generation' }, `model=${model || 'none'}`, trace);
+                    // Usage/timings the provider reported before the transport
+                    // broke are still spent tokens (a no-op when there were none).
+                    recordTokenUsage();
+                    teardownStream();
                     resolve(this.createErrorResponse({ message: 'Stream error during generation' }));
                 });
             });
@@ -1495,7 +1532,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
         try {
             this.vsCodeTrainTerminal = vscode.window.createTerminal({
-                name: 'llama.cpp Train Terminal'
+                name: 'llama.cpp Train Terminal',
+                isTransient: true
             });
             this.vsCodeTrainTerminal.show(true);
             this.vsCodeTrainTerminal.sendText(trainCmd);
@@ -1513,7 +1551,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
         try {
             this.vsCodeCommandTerminal = vscode.window.createTerminal({
-                name: 'Command Terminal'
+                name: 'Command Terminal',
+                isTransient: true
             });
             this.vsCodeCommandTerminal.show(true);
             this.vsCodeCommandTerminal.sendText(cmd);
@@ -1592,7 +1631,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         try {
             if (!this.vsCodeCommandTerminal) {
                 this.vsCodeCommandTerminal = vscode.window.createTerminal({
-                    name: "llama-vscode Command Terminal"
+                    name: "llama-vscode Command Terminal",
+                    isTransient: true
                 });
             }
             this.vsCodeCommandTerminal.show(true);

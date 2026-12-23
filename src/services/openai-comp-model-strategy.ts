@@ -4,35 +4,23 @@ import { Application } from "../application";
 import { IAddStrategy, LlmModel, ModelTypeDetails } from "../types";
 import { Utils } from "../utils";
 import * as axios from "axios";
-import { OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
+import { getOpenAiCompDiscovery, isOpenAiCompProviderAvailableForModelType, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
 import { ServiceUtils } from "./service-utils";
 import { formatOpenAiCompModelItem, OpenAiCompModel } from "./openai-comp-model-item";
 
 export class OpenAiCompModelStrategy implements IAddStrategy {
     private app: Application;
-    private modelEndpointsKeyRequired: Set<string> = new Set();
 
     constructor(app: Application) {
         this.app = app;
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.ApiRoute]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Cheapaimodel]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Lunomi]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Onomeo]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.WorldRouter]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Airub]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infer]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Scrokroad]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.NiceAI]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OpenLux]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch]);
-        this.modelEndpointsKeyRequired.add(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence]);
     }
 
     add = async (details: ModelTypeDetails): Promise<void> => {
         const modelType = SETTING_TO_MODEL_TYPE[details.modelsListSettingName];
         const openAiCompProviders: QuickPickItem[] = [];
         for (const [key, value] of Object.entries(OPENAI_COMP_PROVIDERS)) {
+                // A provider configured for one model type is not offered for the others
+                if (!isOpenAiCompProviderAvailableForModelType(value, modelType)) { continue; }
                 openAiCompProviders.push({
                     label: key,
                     description: value
@@ -60,6 +48,12 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
     }
 
     addModleFromEndpoint = async (endpoint: string, isKeyRequired: boolean, providerName: string, details: ModelTypeDetails, selectTempModel: boolean = false) => {
+        // A provider configured for another model type must not be added here
+        const modelType = details.modelType ?? SETTING_TO_MODEL_TYPE[details.modelsListSettingName];
+        if (!isOpenAiCompProviderAvailableForModelType(endpoint, modelType)) {
+            vscode.window.showWarningMessage("This provider is not available for the selected model type.");
+            return;
+        }
         const providerModels: QuickPickItem[] = [];
         const models = await this.getModels(endpoint, isKeyRequired);
         let selModel: vscode.QuickPickItem | undefined;
@@ -105,7 +99,9 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
     }
 
     public async getModels(endpoint: string, isKeyRequired: boolean): Promise<OpenAiCompModel[]> {
-        const hfEndpoint = Utils.trimTrailingSlash(endpoint) + "/v1/models";
+        const base = Utils.trimTrailingSlash(endpoint);
+        const hfEndpoint = base + "/v1/models";
+        const discovery = getOpenAiCompDiscovery(base);
 
         // Create a request configuration
         let requestConfig: any = {};
@@ -113,18 +109,17 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
         if (isKeyRequired) {
             // We get the saved key for this specific endpoint
             let apiKey = this.app.persistence.getApiKey(endpoint);
-            if (!apiKey && this.modelEndpointsKeyRequired.has(endpoint)) {
+            if (!apiKey && discovery?.requireKey) {
                 let result = await vscode.window.showInputBox({
                     placeHolder: 'Enter your api key for ' + endpoint,
                     prompt: 'your api key for ' + endpoint,
+                    password: true,
                     value: ''
                 });
                 apiKey = result ? result.trim() : '';
-                apiKey = result ? result.trim() : '';
-                if (apiKey) {
-                    this.app.persistence.setApiKey(endpoint ?? "", apiKey);
-                    vscode.window.showInformationMessage("Your API key for " + endpoint + " was saved.")
-                }
+                if (!apiKey) { return []; }
+                this.app.persistence.setApiKey(endpoint ?? "", apiKey);
+                vscode.window.showInformationMessage("Your API key for " + endpoint + " was saved.")
             }
             if (apiKey) {
                 requestConfig = {
@@ -142,19 +137,14 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
                 requestConfig
             );
 
-            let models: OpenAiCompModel[] = [];
             let modelsList: OpenAiCompModel[] = [];
 
             if (result && result.data && result.data.models) modelsList = result.data.models;
             else if (result && result.data && result.data.data) modelsList = result.data.data;
 
-            if (modelsList.length > 0) {
-                for (let mdl of modelsList) {
-                    models.push(mdl);
-                }
-            }
-
-            return models;
+            if (!Array.isArray(modelsList) || modelsList.length == 0) { return []; }
+            // Some providers list more than the usable models in the same catalog
+            return discovery?.includeModel ? modelsList.filter(discovery.includeModel) : modelsList;
         } catch (error) {
             vscode.window.showErrorMessage("Error getting provider models: " + error);
             return [];

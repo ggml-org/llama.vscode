@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import axios from 'axios';
 import { StringDecoder } from 'string_decoder';
+import { Readable } from 'stream';
 import { Application } from './application';
 import type { RequestTraceContext } from './llama-server';
 import {
@@ -17,20 +18,12 @@ import {
     resolveRequestMaxOutputTokens,
 } from './language-model-token-limits';
 import { Utils } from './utils';
+import { extractProviderApiError, normalizeProviderApiError, ProviderApiError } from './services/provider-api-error';
 
 const VENDOR = 'llama-vscode';
 
 interface OpenAIModelsResponse {
     data: OpenAICompatibleModel[];
-}
-
-interface ProviderApiError {
-    message: string;
-    type?: string;
-    status?: number;
-    n_prompt_tokens?: number;
-    n_ctx?: number;
-    [key: string]: unknown;
 }
 
 type OpenAIToolCall = {
@@ -248,9 +241,9 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
         }
 
         const completionsUrl = `${Utils.trimTrailingSlash(endpoint)}/${this.app.configuration.ai_api_version}/chat/completions`;
-        let streamResponse: { data: NodeJS.ReadableStream };
+        let streamResponse: { data: Readable };
         try {
-            streamResponse = await axios.post<NodeJS.ReadableStream>(
+            streamResponse = await axios.post<Readable>(
                 completionsUrl,
                 {
                     ...requestBody,
@@ -260,7 +253,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             );
         } catch (error) {
             this.logProviderApiError('CHAT_COMPLETIONS_POST_ERROR', completionsUrl, error, trace, `model=${model.id}`);
-            throw this.toProviderError(this.extractProviderApiError(error), error);
+            throw this.toProviderError(extractProviderApiError(error), error);
         }
 
         await new Promise<void>((resolve, reject) => {
@@ -304,10 +297,20 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 progress.report(new vscode.LanguageModelTextPart(content));
             };
 
+            // Ends the response stream and drops every listener. 'error' is
+            // included on purpose: whatever the transport emits after we settled
+            // (a queued error, a late chunk) must not be reported a second time.
+            const teardownStream = () => {
+                readable.removeAllListeners();
+                // Swallow anything emitted after destroy().
+                readable.on('error', () => undefined);
+                readable.destroy();
+            };
+
             const rejectStreamError = (apiError: ProviderApiError, rawError: unknown) => {
                 this.logProviderApiError('CHAT_COMPLETIONS_STREAM_ERROR', completionsUrl, apiError, trace, `model=${model.id}`);
                 rejectOnce(this.toProviderError(apiError, rawError));
-                readable.removeAllListeners();
+                teardownStream();
             };
 
             const collectReasoningDelta = (delta: Record<string, unknown>) => {
@@ -330,7 +333,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 if (payload === '[DONE]') {
                     doneReceived = true;
                     finalize();
-                    readable.removeAllListeners();
+                    teardownStream();
                     return true;
                 }
 
@@ -341,7 +344,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                         responseUsage = json.usage as Record<string, unknown>;
                     }
                     if (json?.error) {
-                        rejectStreamError(this.normalizeProviderApiError(json.error), json.error);
+                        rejectStreamError(normalizeProviderApiError(json.error), json.error);
                         return true;
                     }
 
@@ -351,7 +354,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                     }
 
                     if (choice.error) {
-                        rejectStreamError(this.normalizeProviderApiError(choice.error), choice.error);
+                        rejectStreamError(normalizeProviderApiError(choice.error), choice.error);
                         return true;
                     }
 
@@ -478,7 +481,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             };
 
             token.onCancellationRequested(() => {
-                (readable as any).destroy?.();
+                teardownStream();
                 resolveOnce();
             });
 
@@ -509,7 +512,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             });
 
             readable.on('error', (err: Error) => {
-                rejectStreamError(this.extractProviderApiError(err), err);
+                rejectStreamError(extractProviderApiError(err), err);
             });
         });
     }
@@ -583,7 +586,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
         trace: RequestTraceContext,
         details = ''
     ): void {
-        const apiError = this.extractProviderApiError(error);
+        const apiError = extractProviderApiError(error);
         this.app.logger.addEventLog(
             'API',
             event,
@@ -994,49 +997,6 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             .map((part) => this.extractTextFromPart(part))
             .filter((value): value is string => Boolean(value))
             .join('');
-    }
-
-    private extractProviderApiError(error: unknown): ProviderApiError {
-        if (axios.isAxiosError(error)) {
-            const responseData = error.response?.data as { error?: ProviderApiError } | ProviderApiError | undefined;
-            if (responseData && typeof responseData === 'object' && 'error' in responseData && responseData.error) {
-                return this.normalizeProviderApiError(responseData.error);
-            }
-
-            if (responseData && typeof responseData === 'object' && 'message' in responseData) {
-                return this.normalizeProviderApiError(responseData);
-            }
-
-            return this.normalizeProviderApiError({
-                message: error.message,
-                ...(typeof error.response?.status === 'number' && { status: error.response.status }),
-            });
-        }
-
-        if (error instanceof Error) {
-            return { message: error.message };
-        }
-
-        return this.normalizeProviderApiError(error);
-    }
-
-    private normalizeProviderApiError(error: unknown): ProviderApiError {
-        if (error && typeof error === 'object') {
-            const record = error as Record<string, unknown>;
-            return {
-                message: typeof record.message === 'string' ? record.message : JSON.stringify(error),
-                ...(typeof record.type === 'string' && { type: record.type }),
-                ...(typeof record.status === 'number' && { status: record.status }),
-                ...(typeof record.n_prompt_tokens === 'number' && { n_prompt_tokens: record.n_prompt_tokens }),
-                ...(typeof record.n_ctx === 'number' && { n_ctx: record.n_ctx }),
-            };
-        }
-
-        if (typeof error === 'string') {
-            return { message: error };
-        }
-
-        return { message: String(error) };
     }
 
     private toProviderError(apiError: ProviderApiError, rawError: unknown): Error {

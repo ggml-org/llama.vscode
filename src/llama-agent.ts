@@ -219,9 +219,9 @@ export interface AgentSession {
     contexProjectFiles: Map<string,string>; // Per-session context files
     sentContextFiles: Map<string,string>;   // Per-session sent context
     contextImage: string;                 // Per-session image
-    contextAudio: string;                 // Per-session image
+    contextAudio: string;                 // Per-session audio (.wav / .mp3)
     sentContextImages: string[];          // Per-session sent images
-    sentContextAudios: string[];          // Per-session sent images
+    sentContextAudios: string[];          // Per-session sent audio files
     confirmationState: string;            // Per-session state
     logDestination: LogDestination;       // Session-specific log destination
     options: AgentSessionOptions;         // Session options
@@ -608,11 +608,10 @@ export class LlamaAgent {
     }
 
     selectAudioFile = async (): Promise<string> => {
-        // Single type .wav for now
         const audioTypes = Object.keys(SUPPORTED_AUDIO_FILE_EXTS).map(k => k.replace('.', ''));
         const uris = await vscode.window.showOpenDialog({
             canSelectMany: false,
-            openLabel: 'Select .wav File',
+            openLabel: `Select Audio File (${Object.keys(SUPPORTED_AUDIO_FILE_EXTS).join(', ')})`,
             filters: { 'Audio Files': audioTypes },
         });
         
@@ -1131,7 +1130,10 @@ export class LlamaAgent {
         
         // Flush initial log (UiLogDestination does this automatically on append)
         session.logDestination.append("");
-        let previousMissingEdit: string | undefined;
+        // How often each missing destination was already refused in this session.
+        // Keyed by the refusal text, which embeds the destination path, so an
+        // interleaved tool call or a batch of edits cannot reset the guard.
+        const missingEditRefusals = new Map<string, number>();
         
         try {
             while (session.iterations < this.app.configuration.tools_max_iterations){
@@ -1161,11 +1163,17 @@ export class LlamaAgent {
                         : undefined;
                     waitingIndicator?.startWaitingIndicator();
                     
+                    // `sentContextImages` / `sentContextAudios` track what was
+                    // already sent this session. Sessions built outside the
+                    // factory (older fixtures, restored state) may not carry the
+                    // newer field, so normalise a missing list to "nothing sent
+                    // yet" instead of throwing out of the whole turn.
+                    session.sentContextImages ??= [];
+                    session.sentContextAudios ??= [];
                     const imageToSend = !session.sentContextImages.includes(session.contextImage)
                                         ? session.contextImage : "";
                     const audioToSend = !session.sentContextAudios.includes(session.contextAudio)
                                         ? session.contextAudio : "";
-                    
 
                     let data: LlamaToolsResponse | undefined = await this.app.llamaServer.getAgentCompletion(
                         session.messages, 
@@ -1195,9 +1203,9 @@ export class LlamaAgent {
                         }, 
                         session.abortController?.signal, 
                         imageToSend,
-                        audioToSend,
                         session.iterations,
-                        this.buildSessionOverrides(session)
+                        this.buildSessionOverrides(session),
+                        audioToSend
                     );
                     
                     waitingIndicator?.stopWaitingIndicator();
@@ -1251,14 +1259,25 @@ export class LlamaAgent {
                     }
                  
                     session.logDestination.append("  \nTotal iterations: " + session.iterations + "  \n");
-                    
+
                     if (session.startedAt < this.lastStopRequestTime) {
                         this.prepareSessionStopForSession(session, "Session stopped.");
                         return "agent stopped";
                     }
-                    
-                    session.messages.push(data.choices[0].message as ChatMessage);
-                    
+
+                    // A failed turn carries no assistant answer: pushing it would
+                    // put the error text itself into the conversation history and
+                    // the model would continue from its own error message. The
+                    // error is still what the session returns to its caller.
+                    const isErrorTurn = finishReason?.toLowerCase().trim() === 'error';
+                    if (!isErrorTurn) {
+                        session.messages.push(data.choices[0].message as ChatMessage);
+                    } else {
+                        // Same message the log line below reports (the provider
+                        // puts it in both `error` and `choices[0].error`).
+                        session.response = data.error?.message ?? data.choices[0].error?.message ?? session.response;
+                    }
+
                     // A text queued with "Send to session" must reach the agent
                     // even when this answer ends without a tool call (the model
                     // may simply have finished): only then may the loop stop.
@@ -1266,8 +1285,12 @@ export class LlamaAgent {
                         && finishReason != "tool_calls" 
                         && !(data.choices[0].message.tool_calls && data.choices[0].message.tool_calls.length > 0)){
                         session.logDestination.append("  \n" + "Finish reason: " + finishReason);
-                        if (finishReason?.toLowerCase().trim() == "error" && data.choices[0].error) {
-                            session.logDestination.append("Error: " + data.choices[0].error.message + "  \n" + data?.error?.message + "  \n");
+                        if (isErrorTurn) {
+                            // One line: the same error is in both places, and
+                            // session.response already carries it back to the caller.
+                            if (session.response) {
+                                session.logDestination.append("Error: " + session.response + "  \n");
+                            }
                         }
                         
                         let stopResult: EventResult = {stopLoop: false, stopTool: false, resultInfo: "", continueLoop: false};
@@ -1284,19 +1307,29 @@ export class LlamaAgent {
                         return "agent stopped by preToolUse hook";
                     }
 
-                    const calls = data.choices[0].message.tool_calls;
-                    const result = session.messages[session.messages.length - 1];
-                    const missingEdit = calls?.length === 1 && calls[0].function.name === 'edit_file' &&
-                        result?.role === 'tool' && result.tool_call_id === calls[0].id &&
-                        Utils.isMissingEditTarget(result.content) ? result.content : undefined;
-                    if (missingEdit && missingEdit === previousMissingEdit && !session.inSessionPending) {
-                        session.response = 'Stopped after edit_file tried twice to edit the same missing file. ' +
+                    // A refusal to edit a missing destination means the model asked
+                    // to edit a file that does not exist and ignored the "create it
+                    // with edit_file and search = \"\"" hint in the result. Repeating
+                    // it cannot succeed, so the turn is ended once the same
+                    // destination has been refused before. The refusal text embeds
+                    // the destination path, so counting per text keeps the guard
+                    // across an interleaved tool call or a batch of edits, while a
+                    // refused destination can still be created afterwards - the
+                    // creation answers with "Success", not with this refusal.
+                    let repeatedRefusal: string | undefined;
+                    for (const refusal of this.getMissingEditRefusals(session)) {
+                        const seen = (missingEditRefusals.get(refusal) ?? 0) + 1;
+                        missingEditRefusals.set(refusal, seen);
+                        if (seen > 1) repeatedRefusal = refusal;
+                    }
+                    if (repeatedRefusal && !session.inSessionPending) {
+                        const last = session.messages[session.messages.length - 1];
+                        const toolName = this.getToolNameForToolCall(session, last?.tool_call_id);
+                        session.response = `Stopped after ${toolName} tried twice to edit the same missing file. ` +
                             'To resume, create the destination with search set to "" and put the full file in replace.';
                         session.logDestination.append(session.response + '  \n');
                         break;
                     }
-                    previousMissingEdit = session.inSessionPending ? undefined : missingEdit;
-
                     // Hand every queued text to the model now - "Send to session"
                     // promises delivery at the earliest possible moment, i.e. right
                     // after this answer and the tool calls it asked for.
@@ -1460,80 +1493,6 @@ export class LlamaAgent {
 
         if (agentCommandPrompt) query += agentCommandPrompt    
         return query;
-    }
-
-    private async processToolCalls(data: LlamaToolsResponse | undefined, hooks: Map<string, EventHook[]> | undefined, changedFiles: Set<string>, deletedFiles: Set<string>): Promise<boolean> {
-        let toolCalls = data?.choices[0]?.message.tool_calls;
-        if (toolCalls != undefined && toolCalls.length > 0){
-            for (const oneToolCall of toolCalls){
-                if (oneToolCall && oneToolCall.function){
-                    this.logInUi("  \ntool: " + oneToolCall.function.name + "  \n");
-                    if (this.app.configuration.tools_log_calls) this.logInUi("  \narguments: " + oneToolCall.function.arguments)
-                    let commandOutput = "Tool not found";
-                    try {
-                        if (this.app.tools.toolsFunc.has(oneToolCall.function.name)){
-                            const toolFuncDesc = this.app.tools.toolsFuncDesc.get(oneToolCall.function.name);
-                            let commandDescription = ""
-                            if (toolFuncDesc){
-                                commandDescription = await toolFuncDesc(oneToolCall.function.arguments);
-                                this.logInUi(commandDescription + "\n\n")
-                            }   
-                            const toolFunc = this.app.tools.toolsFunc.get(oneToolCall.function.name);
-                            if (toolFunc) {
-                                let preToolResult: EventResult = {stopLoop: false, stopTool: false, resultInfo: ""};
-                                if (hooks && hooks.has(HooksEvents.preToolUse) && hooks.get(HooksEvents.preToolUse)){
-                                    preToolResult = await this.app.hooks.processHooks(hooks.get(HooksEvents.preToolUse)??[], JSON.parse(oneToolCall.function.arguments), HooksEvents.preToolUse, oneToolCall.function.name)
-                                    if (preToolResult.stopLoop) {
-                                        this.prepareSessionStopForSession(this.createTempSessionFromContext(), "Session stopped by preToolUse hook.");
-                                        return false;
-                                    }                                        
-                                }
-                                
-                                if (!preToolResult.stopTool) commandOutput = await toolFunc(oneToolCall.function.arguments);
-                                else commandOutput = preToolResult.resultInfo;
-    
-                                if ((oneToolCall.function.name == "edit_file" || oneToolCall.function.name == "multi_edit_file") && !Utils.isNoUserPermission(commandOutput)) { 
-                                    let changedFile = commandDescription
-                                    if (changedFile.startsWith(TOOLS_DESC.prefixMultiEditFile)) changedFile = changedFile.slice(TOOLS_DESC.prefixMultiEditFile.length)
-                                    if (changedFile.startsWith(TOOLS_DESC.prefixEditFile)) changedFile = changedFile.slice(TOOLS_DESC.prefixEditFile.length)
-                                    changedFiles.add(changedFile);
-                                    if (commandOutput != UI_TEXT_KEYS.fileUpdated){    
-                                        this.logInUi(commandOutput + "\n\n")
-                                    }
-                                }
-                                if (oneToolCall.function.name == "delete_file" && !Utils.isNoUserPermission(commandOutput)) deletedFiles.add(commandDescription);
-                            }
-                        }
-                        // Exactly one executor handles the call: a built-in tool
-                        // must not also go to vscode.lm.invokeTool, or VS Code
-                        // answers "Tool <name> was not contributed".
-                        const legacyRoute = resolveToolRoute({
-                            name: oneToolCall.function.name,
-                            hasBuiltInExecutor: this.app.tools.toolsFunc.has(oneToolCall.function.name),
-                            vscodeToolsSelected: this.app.tools.vscodeToolsSelected
-                        });
-                        if (legacyRoute === 'vscode'){
-                            let result = await vscode.lm.invokeTool(oneToolCall.function.name,{input: JSON.parse(oneToolCall.function.arguments), toolInvocationToken: undefined})
-                            commandOutput = result.content[0] ? (result.content[0] as vscode.LanguageModelTextPart).value : "";
-                        }
-                    } catch (error) {
-                        // Handle the error
-                        console.error("An error occurred:", error);
-                        commandOutput = "Error during the execution of tool " + oneToolCall.function.name + ": " + error
-                        commandOutput = commandOutput.slice(0, 400);
-                        this.logInUi("Error during the execution of tool " + oneToolCall.function.name + ": " + error + "\n\n");
-                    }
-    
-                    if (this.app.configuration.tools_log_calls) this.logInUi("result:  \n" + commandOutput + "  \n")
-                    this.messages.push({           
-                                "role": "tool",
-                                "tool_call_id": oneToolCall.id,
-                                "content": commandOutput
-                            })
-                }
-            }
-        }
-        return true;
     }
 
     // Requests a stop. The running loop notices `lastStopRequestTime` at every
@@ -1850,10 +1809,45 @@ export class LlamaAgent {
      * Generate summary using session-specific abort controller
      */
     private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[]): Promise<string> {
-        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", "", 0, this.buildSessionOverrides(session));
+        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", 0, this.buildSessionOverrides(session));
         if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary");
         
         return data?.choices[0]?.message?.content?.trim();
+    }
+
+    /**
+     * The refusal texts of the tool results the current iteration just produced,
+     * one entry per missing-file edit refusal, or an empty array when none.
+     *
+     * The message text embeds the absolute destination path, so an equal text
+     * means the very same destination was refused twice. Reading the trailing
+     * batch (not just the last message) keeps a batch of edits in one answer
+     * from hiding a repeated refusal behind a later tool result.
+     */
+    private getMissingEditRefusals(session: AgentSession): string[] {
+        const refusals: string[] = [];
+        for (let i = session.messages.length - 1; i >= 0; i--) {
+            const message = session.messages[i];
+            if (message.role !== 'tool') break;
+            if (Utils.isMissingEditTarget(message.content)) refusals.push(message.content);
+        }
+        return refusals;
+    }
+
+    /**
+     * Name of the tool that produced a tool result, so the stop message names the
+     * tool the model actually called (`edit_file` or `multi_edit_file`) instead of
+     * assuming one. `ChatMessage` does not type `tool_calls`, hence the narrow cast.
+     */
+    private getToolNameForToolCall(session: AgentSession, toolCallId: string | undefined): string {
+        if (!toolCallId) return 'edit_file';
+        type ToolCallCarrier = ChatMessage & { tool_calls?: { id?: string, function?: { name?: string } }[] };
+        for (let i = session.messages.length - 1; i >= 0; i--) {
+            const calls = (session.messages[i] as ToolCallCarrier).tool_calls;
+            const match = calls?.find(call => call?.id === toolCallId);
+            if (match?.function?.name) return match.function.name;
+        }
+        return 'edit_file';
     }
 
     /**
@@ -1913,7 +1907,7 @@ export class LlamaAgent {
                                     let changedFile = commandDescription;
                                     if (changedFile.startsWith(TOOLS_DESC.prefixMultiEditFile)) changedFile = changedFile.slice(TOOLS_DESC.prefixMultiEditFile.length);
                                     if (changedFile.startsWith(TOOLS_DESC.prefixEditFile)) changedFile = changedFile.slice(TOOLS_DESC.prefixEditFile.length);
-                                    if (!Utils.isMissingEditTarget(commandOutput)) session.changedFiles.add(changedFile);
+                                    if (Utils.isEditSuccess(commandOutput)) session.changedFiles.add(changedFile);
                                     if (commandOutput != UI_TEXT_KEYS.fileUpdated){    
                                         session.logDestination.append(commandOutput + "\n\n");
                                     }   
@@ -1992,7 +1986,7 @@ export class LlamaAgent {
             sentContextAudios: this.sentContextAudios,
             confirmationState: this.confirmationState,
             logDestination: logDest,
-            options: { background: false }, 
+            options: { background: false },
             defaultAgent: this.app.isAgentSelected() ? this.app.getAgent() : undefined
         };
     }

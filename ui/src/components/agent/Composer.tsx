@@ -3,7 +3,7 @@ import ContextChips from './ContextChips';
 import PermissionsModeButton from './PermissionsModeButton';
 import { isTriggerPosition, PickerTrigger, replaceRange } from '../../utils/pickerItems';
 import { DEFAULT_PERMISSIONS_MODES, PermissionsMode, PermissionsModeInfo } from '../../utils/permissionsMode';
-import { ImageIcon, QueueIcon, SendIcon, StopIcon, WrenchIcon, PlusIcon } from '../common/Icons';
+import { AudioIcon, ImageIcon, QueueIcon, SendIcon, StopIcon, WrenchIcon } from '../common/Icons';
 
 interface ComposerProps {
   inputText: string;
@@ -196,8 +196,15 @@ const Composer: React.FC<ComposerProps> = ({
             <span className="tool-btn-label">Image</span>
           </button>
 
-          <button type="button" className="tool-btn" onClick={onAddAudio} title="Select a WAV audio file" >
-            <span className="tool-btn-wav">.wav</span>
+          <button
+            type="button"
+            className="tool-btn"
+            onClick={onAddAudio}
+            title="Select audio file (.wav or .mp3). Make sure the model supports audio input."
+            aria-label="Add an audio file to the context"
+          >
+            <AudioIcon />
+            <span className="tool-btn-label">Audio</span>
           </button>
 
           <button type="button" className="tool-btn" onClick={onConfigureTools} title="Select the tools available to the agent">

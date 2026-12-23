@@ -50,7 +50,7 @@ interface AgentViewProps {
   imagePath: string;
   setContextImage: (imgPath: string) => void;
   audioPath: string;
-  setContextAudio: (imgPath: string) => void;
+  setContextAudio: (audioPath: string) => void;
 }
 
 // `updateToolsModel` posts 'No model selected' (optionally with a
