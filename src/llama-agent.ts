@@ -219,9 +219,9 @@ export interface AgentSession {
     contexProjectFiles: Map<string,string>; // Per-session context files
     sentContextFiles: Map<string,string>;   // Per-session sent context
     contextImage: string;                 // Per-session image
-    contextAudio: string;                 // Per-session image
+    contextAudio: string;                 // Per-session audio (.wav / .mp3)
     sentContextImages: string[];          // Per-session sent images
-    sentContextAudios: string[];          // Per-session sent images
+    sentContextAudios: string[];          // Per-session sent audio files
     confirmationState: string;            // Per-session state
     logDestination: LogDestination;       // Session-specific log destination
     options: AgentSessionOptions;         // Session options
@@ -608,11 +608,10 @@ export class LlamaAgent {
     }
 
     selectAudioFile = async (): Promise<string> => {
-        // Single type .wav for now
         const audioTypes = Object.keys(SUPPORTED_AUDIO_FILE_EXTS).map(k => k.replace('.', ''));
         const uris = await vscode.window.showOpenDialog({
             canSelectMany: false,
-            openLabel: 'Select .wav File',
+            openLabel: `Select Audio File (${Object.keys(SUPPORTED_AUDIO_FILE_EXTS).join(', ')})`,
             filters: { 'Audio Files': audioTypes },
         });
         
@@ -1164,11 +1163,17 @@ export class LlamaAgent {
                         : undefined;
                     waitingIndicator?.startWaitingIndicator();
                     
+                    // `sentContextImages` / `sentContextAudios` track what was
+                    // already sent this session. Sessions built outside the
+                    // factory (older fixtures, restored state) may not carry the
+                    // newer field, so normalise a missing list to "nothing sent
+                    // yet" instead of throwing out of the whole turn.
+                    session.sentContextImages ??= [];
+                    session.sentContextAudios ??= [];
                     const imageToSend = !session.sentContextImages.includes(session.contextImage)
                                         ? session.contextImage : "";
                     const audioToSend = !session.sentContextAudios.includes(session.contextAudio)
                                         ? session.contextAudio : "";
-                    
 
                     let data: LlamaToolsResponse | undefined = await this.app.llamaServer.getAgentCompletion(
                         session.messages, 
@@ -1198,9 +1203,9 @@ export class LlamaAgent {
                         }, 
                         session.abortController?.signal, 
                         imageToSend,
-                        audioToSend,
                         session.iterations,
-                        this.buildSessionOverrides(session)
+                        this.buildSessionOverrides(session),
+                        audioToSend
                     );
                     
                     waitingIndicator?.stopWaitingIndicator();
@@ -1804,7 +1809,7 @@ export class LlamaAgent {
      * Generate summary using session-specific abort controller
      */
     private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[]): Promise<string> {
-        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", "", 0, this.buildSessionOverrides(session));
+        let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", 0, this.buildSessionOverrides(session));
         if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary");
         
         return data?.choices[0]?.message?.content?.trim();
@@ -1976,7 +1981,9 @@ export class LlamaAgent {
             contexProjectFiles: this.contexProjectFiles,
             sentContextFiles: this.sentContextFiles,
             contextImage: this.contextImage,
+            contextAudio: this.contextAudio,
             sentContextImages: this.sentContextImages,
+            sentContextAudios: this.sentContextAudios,
             confirmationState: this.confirmationState,
             logDestination: logDest,
             options: { background: false },

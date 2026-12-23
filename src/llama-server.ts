@@ -581,24 +581,29 @@ export class LlamaServer {
         }
         if (audioPath && fs.existsSync(audioPath)) {
             let audioType = "";
+            let audioFormat = "";
             for (const suffix in SUPPORTED_AUDIO_FILE_EXTS) {
                 if (audioPath.toLowerCase().endsWith(suffix)) {
                     audioType = SUPPORTED_AUDIO_FILE_EXTS[suffix];
+                    // `input_audio.format` is the bare container name ("wav",
+                    // "mp3"), derived from the same suffix table so adding a
+                    // format cannot leave it hardcoded.
+                    audioFormat = suffix.replace(/^\./, '').toLowerCase();
                     break;
                 }
             }
-            if (audioType) {
+            if (audioType && audioFormat) {
                 const audioBuffer = fs.readFileSync(audioPath);
                 const base64Audio = audioBuffer.toString('base64');
                 const audioMessage = {
                     role: 'user',
                     content: [
-                        { type: 'text', text: 'Here is an attached audio file (.wav):' },
+                        { type: 'text', text: `Here is an attached audio file (.${audioFormat}):` },
                         {
                             type: 'input_audio',
                             input_audio: {
                                 data: base64Audio,
-                                format: 'wav',
+                                format: audioFormat,
                             },
                         },
                     ],
@@ -634,7 +639,7 @@ export class LlamaServer {
     }
 
 
-    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", audioPath: string="", iterationsCount = 0, endpoint = "", toolNames?: string[]) {
+    private createToolsRequestPayload(messages: ChatMessage[], model: string, stream = false, imagePath: string = "", iterationsCount = 0, endpoint = "", toolNames?: string[], audioPath = "") {
         this.app.tools.addSelectedTools();
         let toolChoice = "auto";
         // A per-command tool selection replaces the globally enabled set; the
@@ -898,8 +903,8 @@ export class LlamaServer {
     async applyToolsTemplate(
         messages: ChatMessage[],
         imagePath = "",
-        audioPath = "",
-        requestDetails?: RequestDetailsOverride
+        requestDetails?: RequestDetailsOverride,
+        audioPath = ""
     ): Promise<string | undefined> {
         const { endpoint, model, requestConfig, trace, tools, toolChoice } = this.resolveRequestDetails(requestDetails);
         if (!endpoint) {
@@ -949,7 +954,7 @@ export class LlamaServer {
         return this.countTextTokens(messages, requestDetails);
     }
 
-    async countTextTokens(messages: ChatMessage[]   , requestDetails?: RequestDetailsOverride): Promise<number | undefined> {
+    async countTextTokens(messages: ChatMessage[], requestDetails?: RequestDetailsOverride): Promise<number | undefined> {
         const { endpoint, requestConfig, trace } = this.resolveRequestDetails(requestDetails);
         if (!endpoint) {
             return undefined;
@@ -1112,9 +1117,12 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         onDelta?: (delta: string) => void,
         abortSignal?: AbortSignal,
         imagePath = "",
-        audioPath = "",
         iterationsCount = 0,
-        overrides?: AgentRequestOverrides
+        overrides?: AgentRequestOverrides,
+        // Appended last on purpose: callers (and test mocks) pass these
+        // positionally, so inserting the new media slot mid-list would silently
+        // shift `iterationsCount`/`overrides`.
+        audioPath = ""
     ): Promise<LlamaToolsResponse | undefined> => {
         // A per-command tools model replaces the selected one for the whole
         // request; without an override the default details are used unchanged.
@@ -1144,7 +1152,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
         }
 
         // Streaming branch for tools/agent calls
-        request = this.createToolsRequestPayload(messages, model, true, imagePath, audioPath, iterationsCount, endpoint, overrides?.tools);
+        request = this.createToolsRequestPayload(messages, model, true, imagePath, iterationsCount, endpoint, overrides?.tools, audioPath);
         try {
             const streamResponse = await axios.post<Readable>(
                 uri,

@@ -953,14 +953,6 @@ button.chip-label {
   text-align: center;
 }
 
-.tool-btn-wav {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 12px;
-  line-height: 1;
-  width: 24px;
-  text-align: center;
-}
-
 .composer-send {
   display: flex;
   align-items: center;
