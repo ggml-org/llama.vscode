@@ -446,6 +446,7 @@ export enum OpenAiProvidersKeys {
   OpenLux = 'OpenLux...',
   Hopscotch = 'Hopscotch...',
   Fluence = 'Fluence Inference...',
+  GutsVerse = 'Guts Verse...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
@@ -485,6 +486,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.OpenLux]: "https://api.openlux.ai",
   [OpenAiProvidersKeys.Hopscotch]: "https://api.hopscotchlabs.ai",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
+  [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 

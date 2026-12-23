@@ -214,6 +214,16 @@ suite("OpenAI-compatible model picker", () => {
         }
     });
 
+    test("uses the Guts Verse origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.GutsVerse];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.gutsverse.com/v1/models");
+        for (const id of ["deepseek-v4.1-flash", "glm-5.4", "minimax-m3.1-flash"]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+
     test("registers Atlara without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
