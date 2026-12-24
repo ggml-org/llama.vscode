@@ -1,5 +1,7 @@
 /// <reference types="mocha" />
 import * as assert from 'assert';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
 import { Readable } from 'stream';
 import * as vscode from 'vscode';
 import axios from 'axios';
@@ -77,6 +79,30 @@ class MockApplication {
 function streamByByte(event: string): Readable {
 	return Readable.from(Array.from(Buffer.from(event), byte => Buffer.from([byte])));
 }
+
+async function withErrorServer(status: number, body: string, run: (app: MockApplication) => Promise<void>) {
+	const server = http.createServer((req, res) => {
+		req.resume();
+		res.writeHead(status, { 'Content-Type': 'application/json' }).end(body);
+	});
+	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+	try {
+		const app = new MockApplication();
+		app.configuration.endpoint_chat = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		app.configuration.endpoint_tools = app.configuration.endpoint_chat;
+		await run(app);
+	} finally {
+		server.close();
+	}
+}
+
+const contextSizeError = {
+	code: 400,
+	message: 'request (5000 tokens) exceeds the available context size (4096 tokens), try increasing it',
+	type: 'exceed_context_size_error',
+	n_prompt_tokens: 5000,
+	n_ctx: 4096,
+};
 
 suite('LlamaChatModelProvider Test Suite', () => {
 	const originalGet = axios.get;
@@ -330,6 +356,76 @@ suite('LlamaChatModelProvider Test Suite', () => {
 			assert.strictEqual(result?.choices[0].finish_reason, 'error');
 			assert.strictEqual(result?.choices[0].message.tool_calls, undefined);
 		}
+	});
+
+	const agentError = async (status: number, body: string) => {
+		let result: Awaited<ReturnType<LlamaServer['getAgentCompletion']>>;
+		await withErrorServer(status, body, async app => {
+			const server = new LlamaServer({
+				...app,
+				configuration: { ...app.configuration, ai_model: 'mock-model' },
+				getToolsModel: () => undefined,
+				tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+			} as unknown as Application);
+			result = await server.getAgentCompletion([]);
+		});
+		return result?.error;
+	};
+
+	test('returns the JSON error of a failed streamed agent request', async () => {
+		assert.deepStrictEqual(await agentError(400, JSON.stringify({ error: contextSizeError })), {
+			message: contextSizeError.message,
+			type: 'exceed_context_size_error',
+			status: 400,
+			n_prompt_tokens: 5000,
+			n_ctx: 4096,
+		});
+		assert.deepStrictEqual(await agentError(404, '{"error":"model not found"}'), { message: 'model not found', status: 404 });
+	});
+
+	test('keeps the HTTP status when the error body of an agent request is not JSON', async () => {
+		assert.deepStrictEqual(await agentError(502, '<html>Bad Gateway</html>'), {
+			message: 'Request failed with status code 502',
+			status: 502,
+		});
+	});
+
+	const chatError = async (status: number, error: object) => {
+		let caught: any;
+		await withErrorServer(status, JSON.stringify({ error }), async app => {
+			await new LlamaChatModelProvider(app as unknown as Application).provideLanguageModelChatResponse(
+				{
+					id: 'mock-model',
+					name: 'mock-model',
+					family: 'llama-vscode',
+					version: '1',
+					maxInputTokens: 65536,
+					maxOutputTokens: 4096,
+					capabilities: {},
+				},
+				[
+					{
+						role: vscode.LanguageModelChatMessageRole.User,
+						content: [new vscode.LanguageModelTextPart('say hello')],
+					},
+				] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+				{} as vscode.ProvideLanguageModelChatResponseOptions,
+				{ report: () => undefined },
+				new vscode.CancellationTokenSource().token,
+			).catch(e => { caught = e; });
+		});
+		return caught;
+	};
+
+	test('reports a context overflow rejected by the server in a chat request', async () => {
+		const error = await chatError(400, contextSizeError);
+		assert.match(error.message, /exceeds the model context window \(5000 prompt tokens for a 4096-token limit\)/);
+	});
+
+	test('keeps the error kind of the HTTP status and the server message in a chat request', async () => {
+		const error = await chatError(401, { code: 401, message: 'Invalid API Key', type: 'authentication_error' });
+		assert.strictEqual(error.code, vscode.LanguageModelError.NoPermissions().code);
+		assert.strictEqual(error.message, 'Invalid API Key');
 	});
 
 	test('streams content deltas of a failing agent turn but discards the partial answer', async () => {

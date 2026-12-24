@@ -1371,6 +1371,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                 });
             });
         } catch (err) {
+            await Utils.readStreamedErrorBody(err, abortSignal);
             this.logApiError('TOOLS_STREAM', 'POST', uri, err, `model=${model || 'none'}`, trace);
             return this.createErrorResponse(this.extractApiError(err));
         }

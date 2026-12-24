@@ -54,18 +54,17 @@ export function normalizeProviderApiError(error: unknown): ProviderApiError {
 export function extractProviderApiError(error: unknown): ProviderApiError {
     if (axios.isAxiosError(error)) {
         const responseData = error.response?.data as { error?: ProviderApiError } | ProviderApiError | undefined;
+        // The body usually has no status, but callers branch on it
+        const httpStatus = typeof error.response?.status === 'number' ? { status: error.response.status } : {};
         if (responseData && typeof responseData === 'object' && 'error' in responseData && responseData.error) {
-            return normalizeProviderApiError(responseData.error);
+            return { ...httpStatus, ...normalizeProviderApiError(responseData.error) };
         }
 
         if (responseData && typeof responseData === 'object' && 'message' in responseData) {
-            return normalizeProviderApiError(responseData);
+            return { ...httpStatus, ...normalizeProviderApiError(responseData) };
         }
 
-        return normalizeProviderApiError({
-            message: error.message,
-            ...(typeof error.response?.status === 'number' && { status: error.response.status }),
-        });
+        return normalizeProviderApiError({ message: error.message, ...httpStatus });
     }
 
     if (error instanceof Error) {
