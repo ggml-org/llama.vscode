@@ -16,6 +16,9 @@ interface CompletionDetails {
 export class Completion {
     private app: Application
     private isRequestInProgress = false
+    // Speculative requests can cache raw text, while displayed candidates are
+    // already normalized. Tracking array identity avoids stale flags on eviction.
+    private normalizedCache = new WeakSet<string[]>();
     isForcedNewRequest = false
     lastCompletion: CompletionDetails = {completions: [], complIndex: 0, position: new vscode.Position(0, 0), inputPrefix: "", inputSuffix: "", prompt: ""};
 
@@ -77,8 +80,10 @@ export class Completion {
         try {
             let data: LlamaResponse | undefined
             let hashKey = this.app.lruResultCache.getHash(inputPrefix + "|" + inputSuffix + "|" + prompt)
-            let completions = this.getCachedCompletion(hashKey, inputPrefix, inputSuffix, prompt)
+            const cached = this.getCachedCompletion(hashKey, inputPrefix, inputSuffix, prompt)
+            let completions = cached?.completions
             let isCachedResponse = !this.isForcedNewRequest && completions != undefined
+            const alreadyNormalized = isCachedResponse && cached?.normalized === true
             if (!isCachedResponse) {
                 this.isForcedNewRequest = false
                 if (token.isCancellationRequested){
@@ -104,15 +109,20 @@ export class Completion {
 
             for (let compl of completions){
                 let suggestionLines = compl.split(/\r?\n/)
-                Utils.removeTrailingNewLines(suggestionLines);
+                if (!alreadyNormalized) {
+                    Utils.removeTrailingNewLines(suggestionLines);
+                    if (lineSuffix === "") {
+                        suggestionLines = this.trimFollowingLineEcho(suggestionLines, suffixLines);
+                    }
 
-                if (this.shouldDiscardSuggestion(suggestionLines, document, position, linePrefix, lineSuffix)) {
-                    continue
-                } else {
+                    if (this.shouldDiscardSuggestion(suggestionLines, document, position, linePrefix, lineSuffix)) {
+                        continue;
+                    }
                     compl = this.updateSuggestion(suggestionLines, lineSuffix);
-                    newCompletions.push(compl);
-                    if (firstComplLines.length == 0) firstComplLines = suggestionLines;
-                }     
+                }
+                if (compl === "") continue;
+                newCompletions.push(compl);
+                if (firstComplLines.length == 0) firstComplLines = suggestionLines;
             }
             if (newCompletions.length == 0){
                 this.app.statusbar.showInfo(undefined);
@@ -121,7 +131,9 @@ export class Completion {
                     return [];
             }
 
-            if (!isCachedResponse && newCompletions) this.app.lruResultCache.put(hashKey, newCompletions)
+            // Store only the displayed text (also for a speculative cache hit).
+            // Prefix reuse must never match an echo the user was not offered.
+            if (!alreadyNormalized) this.cacheNormalizedCompletion(hashKey, newCompletions)
             this.lastCompletion = this.getCompletionDetails(newCompletions, position, inputPrefix, inputSuffix, prompt);
 
             // Run async as not needed for the suggestion
@@ -177,9 +189,14 @@ export class Completion {
         return str.slice(i);
     }
 
+    private cacheNormalizedCompletion = (hashKey: string, completions: string[]) => {
+        this.normalizedCache.add(completions);
+        this.app.lruResultCache.put(hashKey, completions);
+    }
+
     private getCachedCompletion = (hashKey: string, inputPrefix: string, inputSuffix: string, prompt: string) => {
         let result = this.app.lruResultCache.get(hashKey);
-        if (result != undefined) return result
+        if (result != undefined) return { completions: result, normalized: this.normalizedCache.has(result) }
         for (let i = prompt.length; i >= 0; i--) {
             let newPrompt = prompt.slice(0, i)
             let promptCut = prompt.slice(i)
@@ -192,7 +209,7 @@ export class Completion {
                     completions.push(compl.slice(prompt.length - newPrompt.length))
                 }
             }
-            if (completions.length > 0) return completions;
+            if (completions.length > 0) return { completions, normalized: this.normalizedCache.has(result) };
         }
 
         return undefined
@@ -265,10 +282,39 @@ export class Completion {
         return discardSuggestion;
     }
 
+    // At end of line, a generated tail can repeat the first following document
+    // lines. Only exact whole-line matches from the suffix sent to the model are
+    // candidates; a closing delimiter on its own can be required by new code.
+    private trimFollowingLineEcho = (suggestionLines: string[], suffixLines: string[]): string[] => {
+        const overlap = (lines: string[]) => {
+            for (let count = Math.min(lines.length - 1, suffixLines.length); count > 0; count--) {
+                const tail = lines.slice(-count);
+                if (tail.some(line => /[\p{L}\p{N}_]/u.test(line)) &&
+                    tail.every((line, index) => line === suffixLines[index])) {
+                    return count;
+                }
+            }
+            return 0;
+        };
+        const count = overlap(suggestionLines);
+        if (count === 0) return suggestionLines;
+        const remaining = suggestionLines.slice(0, -count);
+        // Multiple adjacent matching tails may be deliberate repetitions.
+        // Leave such ambiguous suggestions alone.
+        return overlap(remaining) > 0 ? suggestionLines : remaining;
+    }
+
     // cut part of the completion in some special cases
     updateSuggestion = (suggestionLines: string[], lineSuffix: string) => {
         if (lineSuffix.trim() != "") {
             if (suggestionLines[0].endsWith(lineSuffix)) return suggestionLines[0].slice(0, -lineSuffix.length);
+            const trimmedSuffix = lineSuffix.trimEnd();
+            // The model can reproduce the suffix but omit trailing whitespace.
+            // Do not infer an echo from a punctuation-only suffix.
+            if (trimmedSuffix !== lineSuffix && /[\p{L}\p{N}_]/u.test(trimmedSuffix) &&
+                suggestionLines[0].endsWith(trimmedSuffix)) {
+                return suggestionLines[0].slice(0, -trimmedSuffix.length);
+            }
             if (suggestionLines.length > 1) return suggestionLines[0];
         }
 
@@ -315,7 +361,7 @@ export class Completion {
             let futureSuggestion = suggestionLines.slice(1).join('\n')
             let cached_completion = this.app.lruResultCache.get(futureHashKey)
             if (cached_completion != undefined) return;
-            else this.app.lruResultCache.put(futureHashKey, [futureSuggestion])
+            else this.cacheNormalizedCompletion(futureHashKey, [futureSuggestion])
         }
     }
 
