@@ -1,8 +1,8 @@
 /// <reference types="mocha" />
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import { ModelType, getOpenAiCompDiscovery, isOpenAiCompProviderAvailableForModelType, OPENAI_COMP_DISCOVERY, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
-import { formatOpenAiCompModelItem } from "../../services/openai-comp-model-item";
+import { IS_RAPID_MLX_SUPPORTED, ModelType, getOpenAiCompDiscovery, isOpenAiCompProviderAvailableForModelType, OPENAI_COMP_DISCOVERY, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys } from "../../constants";
+import { formatOpenAiCompModelItem, selectOpenAiCompModelList } from "../../services/openai-comp-model-item";
 
 suite("OpenAI-compatible model picker", () => {
     test("registers API Route without a duplicate API version segment", () => {
@@ -170,6 +170,42 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(item.description, "Context and pricing not provided");
         assert.strictEqual(item.detail, id);
         assert.strictEqual(item.detail?.split("|").slice(-1)[0]?.trim(), id);
+    });
+
+    test("registers Rapid-MLX as a local endpoint on macOS only", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.RapidMlx];
+        if (IS_RAPID_MLX_SUPPORTED) {
+            assert.strictEqual(endpoint, "http://localhost:8000");
+            assert.strictEqual(endpoint + "/v1/models", "http://localhost:8000/v1/models");
+        } else {
+            assert.strictEqual(endpoint, undefined);
+        }
+    });
+
+    test("keeps a Rapid-MLX Hugging Face model ID", () => {
+        const id = "mlx-community/Qwen3.5-4B-MLX-4bit";
+        const item = formatOpenAiCompModelItem({ id });
+        assert.strictEqual(item.label, id);
+        assert.strictEqual(item.detail?.split("|").slice(-1)[0]?.trim(), id);
+    });
+
+    test("prefers the llama-server models list when its rows have a name", () => {
+        const body = {
+            models: [{ name: "gemma.gguf", model: "gemma.gguf" }],
+            data: [{ id: "gemma.gguf", object: "model" }],
+        };
+        assert.deepStrictEqual(selectOpenAiCompModelList(body), body.models);
+    });
+
+    test("uses the OpenAI data list when the models list has no id or name", () => {
+        const body = {
+            object: "list",
+            data: [{ id: "mlx-community/Qwen3.5-4B-MLX-4bit", object: "model" }],
+            models: [{ slug: "mlx-community/Qwen3.5-4B-MLX-4bit", display_name: "mlx-community/Qwen3.5-4B-MLX-4bit" }],
+        };
+        assert.deepStrictEqual(selectOpenAiCompModelList(body), body.data);
+        assert.deepStrictEqual(selectOpenAiCompModelList({ data: body.data }), body.data);
+        assert.deepStrictEqual(selectOpenAiCompModelList(undefined), []);
     });
 
     test("keeps a Runcrate vendor/model ID when the catalog description is empty", () => {
