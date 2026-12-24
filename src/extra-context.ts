@@ -120,6 +120,7 @@ export class ExtraContext {
 
         if (this.queuedChunks.length >= this.app.configuration.MAX_QUEUED_CHUNKS) {
             this.queuedChunks.splice(0, 1)
+            this.queuedChunksLines.splice(0, 1)
         }
 
         let newChunk = { text: chunkString, time: Date.now(), filename: doc.fileName };
