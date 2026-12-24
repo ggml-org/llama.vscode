@@ -48,3 +48,48 @@ suite('FIM suffix repetition', () => {
         assert.deepStrictEqual(await suggestions('// go', 3, 'go '), ['go ']);
     });
 });
+
+suite('FIM cache after accepting a line', () => {
+    const N_PREFIX = 2;
+
+    async function suggestAfterAcceptedLine(linesAbove: string[]) {
+        let requests = 0;
+        const completion = new Completion({
+            configuration: { n_prefix: N_PREFIX, n_suffix: 8 },
+            logger: { addEventLog() {} },
+            statusbar: { showThinkingInfo() {}, showInfo() {}, showCachedInfo() {} },
+            extraContext: { chunks: [], addFimContextChunks() {} },
+            lruResultCache: new LRUCache(8),
+            llamaServer: { getFIMCompletion: async () => {
+                requests++;
+                // Only the first answer has text, so a second suggestion can come only from the cache.
+                return { content: requests === 1 ? 'first;\nsecond;' : '' };
+            } },
+        } as unknown as Application);
+        const suggest = async (lines: string[]) => {
+            const document = await vscode.workspace.openTextDocument({ content: [...lines, '', 'end'].join('\n') });
+            const source = new vscode.CancellationTokenSource();
+            try {
+                const items = await completion.getCompletionItems(document, new vscode.Position(lines.length, 0),
+                    { triggerKind: vscode.InlineCompletionTriggerKind.Invoke, selectedCompletionInfo: undefined }, source.token);
+                assert.ok(Array.isArray(items));
+                // The next suggestions are cached in a timer after the return.
+                await new Promise(resolve => setTimeout(resolve, 50));
+                return items.map(item => item.insertText);
+            } finally {
+                source.dispose();
+            }
+        };
+
+        assert.deepStrictEqual(await suggest(linesAbove), ['first;\nsecond;']);
+        return suggest([...linesAbove, 'first;']);
+    }
+
+    test('offers the rest of the suggestion with fewer lines above than n_prefix', async () => {
+        assert.deepStrictEqual(await suggestAfterAcceptedLine(['a']), ['second;']);
+    });
+
+    test('offers the rest of the suggestion with more lines above than n_prefix', async () => {
+        assert.deepStrictEqual(await suggestAfterAcceptedLine(['a', 'b', 'c', 'd']), ['second;']);
+    });
+});

@@ -275,17 +275,20 @@ export class Completion {
         return suggestionLines.join("\n");
     }
 
+    // Keep only the last n_prefix lines, as in the prefix of the next request. Otherwise its cache key is different.
+    private limitPrefixLines = (inputPrefix: string): string => {
+        const lines = inputPrefix.slice(0, -1).split(/\r?\n/);
+        const nPrefix = this.app.configuration.n_prefix;
+        return lines.length > nPrefix ? lines.slice(lines.length - nPrefix).join('\n') + '\n' : inputPrefix;
+    }
+
     private  cacheFutureSuggestion = async (inputPrefix: string, inputSuffix: string, prompt: string, suggestionLines: string[]) => {
         let futureInputPrefix = inputPrefix;
         let futureInputSuffix = inputSuffix;
         let futurePrompt = prompt + suggestionLines[0];
         if (suggestionLines.length > 1) {
-            futureInputPrefix = inputPrefix + prompt + suggestionLines.slice(0, -1).join('\n') + '\n';
+            futureInputPrefix = this.limitPrefixLines(inputPrefix + prompt + suggestionLines.slice(0, -1).join('\n') + '\n');
             futurePrompt = suggestionLines[suggestionLines.length - 1];
-            let futureInputPrefixLines = futureInputPrefix.slice(0,-1).split(/\r?\n/)
-            if (futureInputPrefixLines.length > this.app.configuration.n_prefix){
-                futureInputPrefix = futureInputPrefixLines.slice(futureInputPrefixLines.length - this.app.configuration.n_prefix).join('\n')+ '\n';
-            }
         }
         let futureHashKey = this.app.lruResultCache.getHash(futureInputPrefix + "|" + futureInputSuffix + "|" + futurePrompt)
         let cached_completion = this.app.lruResultCache.get(futureHashKey)
@@ -309,7 +312,7 @@ export class Completion {
         // For one line suggestion there is nothing to cache
         if (suggestionLines.length > 1) {
             let futureInputSuffix = inputSuffix;
-            let futureInputPrefix = inputPrefix + prompt + suggestionLines[0] + '\n';
+            let futureInputPrefix = this.limitPrefixLines(inputPrefix + prompt + suggestionLines[0] + '\n');
             let futurePrompt = "";
             let futureHashKey = this.app.lruResultCache.getHash(futureInputPrefix + "|" + futureInputSuffix + "|" + futurePrompt)
             let futureSuggestion = suggestionLines.slice(1).join('\n')
