@@ -362,6 +362,37 @@ suite('LlamaChatModelProvider Test Suite', () => {
 		assert.ok(!deltas.includes('late'));
 	});
 
+	test('reports an agent stream that closes before the answer is complete', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+		const chunk = (choice: unknown) => 'data: ' + JSON.stringify({ choices: [choice] }) + '\n\n';
+		const text = chunk({ delta: { content: 'I will now' } });
+		const toolCall = chunk({ delta: { tool_calls: [{ index: 0, id: 'id', function: { name: 'read', arguments: '{"path":' } }] } });
+
+		// Closed without a finish reason and without [DONE]: not an answer.
+		for (const body of [text, text + toolCall, '']) {
+			axios.post = (async () => ({ data: streamByByte(body) })) as typeof axios.post;
+			const result = await server.getAgentCompletion([], false);
+			assert.strictEqual(result?.choices[0].finish_reason, 'error');
+			assert.match(result?.error?.message ?? '', /before the answer was complete/);
+			assert.strictEqual(result?.choices[0].message.content, null);
+			assert.strictEqual(result?.choices[0].message.tool_calls, undefined);
+		}
+
+		// Either marker is enough: some servers send only one of them.
+		for (const end of [chunk({ delta: {}, finish_reason: 'stop' }), 'data: [DONE]\n\n', 'data: [DONE]']) {
+			axios.post = (async () => ({ data: streamByByte(text + end) })) as typeof axios.post;
+			const result = await server.getAgentCompletion([], false);
+			assert.strictEqual(result?.error, undefined);
+			assert.strictEqual(result?.choices[0].message.content, 'I will now');
+		}
+	});
+
 	test('normalises stream errors of any shape into a printable message', async () => {
 		const app = new MockApplication();
 		const server = new LlamaServer({
