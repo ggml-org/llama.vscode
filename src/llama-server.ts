@@ -277,8 +277,6 @@ export class LlamaServer {
         | { key: string; expiresAt: number; limits: ResolvedModelTokenLimits }
         | undefined;
     private readonly defaultRequestParams = {
-        top_k: 40,
-        top_p: 0.99,
         stream: false,
         samplers: ["top_k", "top_p", "infill"],
         cache_prompt: true,
@@ -317,7 +315,7 @@ export class LlamaServer {
             prompt: additional_context + this. app.prompts.replacePlaceholders(this.app.configuration.openai_prompt_template, replacements),
             max_tokens: this.app.configuration.n_predict,
             temperature: 0.1,
-            top_p: this.defaultRequestParams.top_p,
+            top_p: this.app.configuration.top_p,
             stream: this.defaultRequestParams.stream,
         });
 
@@ -364,6 +362,8 @@ export class LlamaServer {
             prompt,
             n_predict: this.app.configuration.n_predict,
             n_cmpl: this.app.configuration.max_parallel_completions,
+            top_k: this.app.configuration.top_k,
+            top_p: this.app.configuration.top_p,
             ...this.defaultRequestParams,
             ...(nindent && { n_indent: nindent }),
             t_max_prompt_ms: this.app.configuration.t_max_prompt_ms,

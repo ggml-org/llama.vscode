@@ -40,6 +40,8 @@ export class Configuration {
     n_prefix = 256;
     n_suffix = 64;
     n_predict = 128;
+    top_k = 40;
+    top_p = 0.99;
     t_max_prompt_ms = 500;
     t_max_predict_ms = 2500;
     show_info = true;
@@ -238,6 +240,8 @@ export class Configuration {
         this.n_prefix = Number(config.get<number>("n_prefix"));
         this.n_suffix = Number(config.get<number>("n_suffix"));
         this.n_predict = Number(config.get<number>("n_predict"));
+        this.top_k = Number(config.get<number>("top_k"));
+        this.top_p = Number(config.get<number>("top_p"));
         this.rag_chunk_max_chars = Number(config.get<number>("rag_chunk_max_chars"));
         this.rag_ignore_file = String(config.get<string>("rag_ignore_file"));
         this.t_max_prompt_ms = Number(config.get<number>("t_max_prompt_ms"));
