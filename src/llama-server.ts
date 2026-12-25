@@ -1357,7 +1357,17 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     for (const line of lines) {
                         if (handleSseLine(line)) return;
                     }
-                    if (!finishReason) finishReason = 'stop';
+                    // Neither [DONE] nor a finish reason arrived: the connection
+                    // was closed in the middle of the answer. Reporting it as
+                    // 'stop' would present the partial answer as a finished one.
+                    if (!finishReason) {
+                        const error = { message: 'The connection was closed before the answer was complete' };
+                        this.logApiError('TOOLS_STREAM', 'POST', uri, error, `model=${model || 'none'}`, trace);
+                        recordTokenUsage();
+                        teardownStream();
+                        resolve({ ...this.createErrorResponse(error), ...responseData });
+                        return;
+                    }
                     finalize();
                 });
 
