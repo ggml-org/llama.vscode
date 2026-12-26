@@ -450,6 +450,7 @@ export enum OpenAiProvidersKeys {
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
   Flatkey = 'Flatkey...',
+  DropRouter = 'DropRouter...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -496,6 +497,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
+  [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
