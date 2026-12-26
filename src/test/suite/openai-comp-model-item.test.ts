@@ -296,6 +296,31 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers Flatkey without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey];
+        assert.strictEqual(endpoint, "https://router.flatkey.ai");
+        assert.strictEqual(endpoint + "/v1/models", "https://router.flatkey.ai/v1/models");
+    });
+
+    test("discovers only Flatkey models that answer chat completions", () => {
+        const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]];
+        assert.ok(discovery?.includeModel);
+        assert.strictEqual(discovery.requireKey, true);
+        assert.strictEqual(discovery.modelType, undefined);
+        const items = [
+            { id: "deepseek-v4-1-flash-1214", type: "text", supported_endpoint_types: ["anthropic", "openai"] },
+            { id: "text-other-format", type: "text", supported_endpoint_types: ["anthropic"] },
+            { id: "image-model", type: "image", supported_endpoint_types: ["image-generation", "openai"] },
+            { id: "video-model", type: "video", supported_endpoint_types: ["video"] },
+            { id: "audio-model", type: "audio", supported_endpoint_types: ["video-to-music"] },
+            { id: "unknown" },
+            { id: "missing", type: "text", supported_endpoint_types: null },
+        ].filter(discovery.includeModel).map(formatOpenAiCompModelItem);
+        assert.deepStrictEqual(items, [
+            { label: "deepseek-v4-1-flash-1214", description: "Context and pricing not provided", detail: "deepseek-v4-1-flash-1214" },
+        ]);
+    });
+
     test("offers a model type restricted provider only for that model type", () => {
         const kunavo = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
         assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, ModelType.Tools), true);
