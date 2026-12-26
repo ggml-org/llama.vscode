@@ -260,6 +260,16 @@ suite("OpenAI-compatible model picker", () => {
         }
     });
 
+    test("uses the Voight origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Voight];
+        assert.strictEqual(endpoint + "/v1/models", "https://gateway.voight.xyz/v1/models");
+        for (const id of ["qwen/qwen3.8-27b", "z-ai/glm-5.4", "openai/gpt-oss-20b"]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+
     test("registers Atlara without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Atlara], "https://api.atlara.ai");
     });
@@ -324,7 +334,7 @@ suite("OpenAI-compatible model picker", () => {
         }
         assert.strictEqual(OPENAI_COMP_DISCOVERY["https://example.invalid"], undefined);
         // Providers which answer the model listing without a key are not keyed here
-        for (const key of [OpenAiProvidersKeys.OpenRouter, OpenAiProvidersKeys.OrcaRouter, OpenAiProvidersKeys.GutsVerse]) {
+        for (const key of [OpenAiProvidersKeys.OpenRouter, OpenAiProvidersKeys.OrcaRouter, OpenAiProvidersKeys.GutsVerse, OpenAiProvidersKeys.Voight]) {
             assert.strictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], undefined);
         }
     });

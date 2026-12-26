@@ -449,6 +449,7 @@ export enum OpenAiProvidersKeys {
   Kunavo = 'Kunavo...',
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
+  Voight = 'Voight...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -494,6 +495,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Kunavo]: "https://api.kunavo.com",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
+  [OpenAiProvidersKeys.Voight]: "https://gateway.voight.xyz",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
