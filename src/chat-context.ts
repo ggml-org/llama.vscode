@@ -55,7 +55,7 @@ export class ChatContext {
         this.app.statusbar.showTextInfo(this.app.configuration.getUiText("Extracting keywords from query..."))
         let query = this.app.prompts.replaceOnePlaceholder(this.app.prompts.CHAT_GET_KEY_WORDS, "prompt", prompt)
         let data = await this.app.llamaServer.getChatCompletion(query);
-        if (!data || !data.choices[0].message.content) {
+        if (!data || !data.choices?.[0]?.message?.content) {
             vscode.window.showInformationMessage('No suggestions available');
             return [];
         }

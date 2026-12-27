@@ -286,7 +286,7 @@ export class TextEditor {
                 return;
             }
 
-            if (!data || !data.choices[0].message.content) {
+            if (!data || !data.choices?.[0]?.message?.content) {
                 vscode.window.showInformationMessage('No suggestions available');
                 return;
             }

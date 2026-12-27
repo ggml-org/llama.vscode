@@ -892,7 +892,7 @@ export class LlamaAgent {
 
     private async generateSummary(messages: ChatMessage[]): Promise<string> {
         let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, this.abortController?.signal)
-        if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary")
+        if (!data || data.error || !data.choices?.[0]?.message?.content) throw Error("Error generating summary")
         
         return data?.choices[0]?.message?.content?.trim();
     }
@@ -1248,8 +1248,23 @@ export class LlamaAgent {
                         return data.error.message;
                     }
 
-                    finishReason = data.choices[0].finish_reason;
-                    session.response = data.choices[0].message.content ?? "";
+                    const choice = data.choices?.[0];
+                    if (!choice) {
+                        const errorMessage = data.error?.message;
+                        if (errorMessage) {
+                            session.logDestination.append("Error: " + errorMessage + "  \n");
+                            return errorMessage;
+                        }
+                        this.app.logger.addEventLog('AGENT', 'NO_RESPONSE', `iteration=${session.iterations}`);
+                        session.logDestination.append("No response from AI" + "  \n");
+                        if (!session.options.background) {
+                            this.setAgentState("AI not responding", false, session);
+                        }
+                        return "No response from AI";
+                    }
+
+                    finishReason = choice.finish_reason;
+                    session.response = choice.message?.content ?? "";
                     if (!streamed && session.response) {
                         session.logDestination.append(session.response + "  \n");
                     }
@@ -1271,11 +1286,11 @@ export class LlamaAgent {
                     // error is still what the session returns to its caller.
                     const isErrorTurn = finishReason?.toLowerCase().trim() === 'error';
                     if (!isErrorTurn) {
-                        session.messages.push(data.choices[0].message as ChatMessage);
+                        session.messages.push(choice.message as ChatMessage);
                     } else {
                         // Same message the log line below reports (the provider
                         // puts it in both `error` and `choices[0].error`).
-                        session.response = data.error?.message ?? data.choices[0].error?.message ?? session.response;
+                        session.response = data.error?.message ?? choice.error?.message ?? session.response;
                     }
 
                     // A text queued with "Send to session" must reach the agent
@@ -1283,7 +1298,7 @@ export class LlamaAgent {
                     // may simply have finished): only then may the loop stop.
                     if (!session.inSessionPending
                         && finishReason != "tool_calls" 
-                        && !(data.choices[0].message.tool_calls && data.choices[0].message.tool_calls.length > 0)){
+                        && !(choice.message?.tool_calls && choice.message.tool_calls.length > 0)){
                         session.logDestination.append("  \n" + "Finish reason: " + finishReason);
                         if (isErrorTurn) {
                             // One line: the same error is in both places, and
@@ -1810,7 +1825,7 @@ export class LlamaAgent {
      */
     private async generateSummaryForSession(session: AgentSession, messages: ChatMessage[]): Promise<string> {
         let data = await this.app.llamaServer.getAgentCompletion(messages, true, undefined, session.abortController?.signal, "", 0, this.buildSessionOverrides(session));
-        if (!data || data.error || !data?.choices[0]?.message?.content) throw Error("Error generating summary");
+        if (!data || data.error || !data.choices?.[0]?.message?.content) throw Error("Error generating summary");
         
         return data?.choices[0]?.message?.content?.trim();
     }
@@ -1854,7 +1869,7 @@ export class LlamaAgent {
      * Process tool calls for a specific session
      */
     private async processToolCallsForSession(data: LlamaToolsResponse | undefined, hooks: Map<string, EventHook[]> | undefined, session: AgentSession): Promise<boolean> {
-        let toolCalls = data?.choices[0]?.message.tool_calls;
+        let toolCalls = data?.choices?.[0]?.message?.tool_calls;
         if (toolCalls != undefined && toolCalls.length > 0){
             for (const oneToolCall of toolCalls){
                 if (oneToolCall && oneToolCall.function){
