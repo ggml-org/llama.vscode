@@ -1,4 +1,5 @@
 import { Application } from "./application";
+import * as path from "path";
 import vscode from "vscode";
 import { Utils } from "./utils";
 import { ModelType, PERSISTENCE_KEYS } from "./constants";
@@ -11,7 +12,8 @@ export class Git {
         this.app = application;
     }
 
-    generateCommitMessage = async (): Promise<void> => {
+    // sourceControl is the repository whose button was clicked in the Source Control view
+    generateCommitMessage = async (sourceControl?: vscode.SourceControl): Promise<void> => {
         let chatUrl = this.app.configuration.endpoint_chat
         if (!chatUrl) chatUrl = this.app.configuration.endpoint_tools;
         let chatModel = this.app.getChatModel();    
@@ -46,7 +48,8 @@ export class Git {
             vscode.window.showErrorMessage('can`t use on non git dir');
             return;
         }
-        const repo = git.repositories[0];
+        const repo = await this.selectRepository(git.repositories, sourceControl);
+        if (!repo) return;
 
         try {
             let diff = await repo.diff(true);
@@ -85,6 +88,24 @@ export class Git {
         } catch (error) {
             vscode.window.showErrorMessage(`errors in generateCommitMessage: ${error instanceof Error ? error.message : String(error)}`);
         }
+    }
+
+    private selectRepository = async (repositories: any[], sourceControl?: vscode.SourceControl): Promise<any | undefined> => {
+        if (sourceControl) {
+            const rootUri = sourceControl.rootUri?.toString();
+            const repo = repositories.find(repository => repository.rootUri.toString() === rootUri);
+            if (!repo) vscode.window.showErrorMessage('git repository not found');
+            return repo;
+        }
+        if (repositories.length === 1) return repositories[0];
+
+        const items = repositories.map(repository => ({
+            label: path.basename(repository.rootUri.fsPath),
+            description: repository.rootUri.fsPath,
+            repository
+        }));
+        const selected = await vscode.window.showQuickPick(items, { title: 'Select a repository to generate a commit message for' });
+        return selected?.repository;
     }
 
     getLatestChanges = async (): Promise<string> => {
