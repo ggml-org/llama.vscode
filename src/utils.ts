@@ -182,47 +182,44 @@ export class Utils {
         editor.selections = newSelections;
     }
 
-    static  removeLeadingSpaces = (textToUpdate: string): { removedSpaces: number, updatedText: string } => {
+    static  removeLeadingSpaces = (textToUpdate: string): { removedIndent: string, updatedText: string } => {
         const lines = textToUpdate.split(/\r?\n/);
         
-        // Find the length of the shortest leading space
-        let nSpacesToRemove = Infinity;
+        // Find the longest indentation (exact spaces and tabs) shared by all non blank lines
+        let removedIndent: string | undefined;
         
         for (const line of lines) {
             if (line.trim().length === 0) continue;
             
-            const leadingSpaces = line.match(/^\s*/)?.[0].length || 0;
-            if (leadingSpaces < nSpacesToRemove) {
-                nSpacesToRemove = leadingSpaces;
-            }
+            const indent = line.match(/^[ \t]*/)?.[0] ?? '';
+            if (removedIndent === undefined) removedIndent = indent;
+            while (!indent.startsWith(removedIndent)) removedIndent = removedIndent.slice(0, -1);
         }
         
-        if (nSpacesToRemove === Infinity || nSpacesToRemove === 0) {
+        if (!removedIndent) {
             return {
-                removedSpaces: 0,
+                removedIndent: '',
                 updatedText: textToUpdate
             };
         }
         
-        // Remove nSpacesToRemove leading characters from each line
+        const indentToRemove = removedIndent;
         const updatedLines = lines.map(line => 
-            line.length >= nSpacesToRemove 
-                ? line.substring(nSpacesToRemove) 
+            line.startsWith(indentToRemove) 
+                ? line.substring(indentToRemove.length) 
                 : line
         );
         
         return {
-            removedSpaces: nSpacesToRemove,
+            removedIndent: indentToRemove,
             updatedText: updatedLines.join('\n')
         };
     }
 
-    static addLeadingSpaces = (textToUpdate: string, spacesToAdd: number): string =>{
-        const spaces = ' '.repeat(spacesToAdd);
-        
+    static addLeadingSpaces = (textToUpdate: string, indentToAdd: string): string =>{
         return textToUpdate
             .split('\n')
-            .map(line => spaces + line)
+            .map(line => line.trim().length === 0 ? line : indentToAdd + line)
             .join('\n');
     }
 

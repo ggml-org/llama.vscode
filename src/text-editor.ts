@@ -10,7 +10,7 @@ export class TextEditor {
     private decorationTypes: vscode.TextEditorDecorationType[] = [];
     private inputBox: vscode.TextEditor | undefined;
     private selectedText: string = '';
-    private removedSpaces: number = 0;
+    private removedIndent: string = '';
     private selection: vscode.Selection | undefined;
     private currentSuggestion: string | undefined;
     private currentEditor: vscode.TextEditor | undefined;
@@ -259,7 +259,7 @@ export class TextEditor {
         const selection = editor.selection;
         let result = Utils.removeLeadingSpaces(editor.document.getText(selection));
         this.selectedText = result.updatedText;
-        this.removedSpaces = result.removedSpaces
+        this.removedIndent = result.removedIndent
         this.selection = selection;
         this.currentEditor = editor;
         this.context = "";
@@ -290,8 +290,12 @@ export class TextEditor {
                 vscode.window.showInformationMessage('No suggestions available');
                 return;
             }
-            this.currentSuggestion = Utils.removeFirstAndLastLinesIfBackticks(data.choices[0].message.content.trim());
-            this.currentSuggestion = Utils.addLeadingSpaces(this.currentSuggestion, this.removedSpaces)
+            let reply = data.choices[0].message.content;
+            // If the first line is indented deeper than the rest, its remaining indentation is part of the code
+            if (/^[ \t]/.test(this.selectedText)) reply = reply.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+            else reply = reply.trim();
+            this.currentSuggestion = Utils.removeFirstAndLastLinesIfBackticks(reply);
+            this.currentSuggestion = Utils.addLeadingSpaces(this.currentSuggestion, this.removedIndent)
             // Show the suggestion in a diff view
             await this.showDiffView(editor, this.currentSuggestion);
             this.setSuggestionVisible(true);
