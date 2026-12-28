@@ -11,6 +11,7 @@ export class TelegramBot {
     private app: Application
     private bot: TelegramBotApi | null = null
     private lastChatId: number | null = null
+    private pollingStopped: Promise<unknown> = Promise.resolve()
 
     constructor(application: Application) {
         this.app = application;
@@ -49,14 +50,18 @@ export class TelegramBot {
     }
 
     createBot = (token: string) => {
-        if (this.bot) {
-            this.bot.close();
-        }
+        this.closeBot();
         try {
             if (this.app.configuration.telegram_bot_enabled && token) {
-                this.bot = new TelegramBotApi(token, {polling: true});
+                const bot = new TelegramBotApi(token, {polling: {autoStart: false}});
                 
-                this.bot.on("message", this.handleMessage);
+                bot.on("message", this.handleMessage);
+                this.bot = bot;
+                // Telegram allows only one getUpdates request per token, so the old bot
+                // has to finish first. Skipped if this bot is replaced or closed meanwhile.
+                this.pollingStopped.then(() => {
+                    if (this.bot === bot) bot.startPolling();
+                });
                 this.app.logger.addEventLog("TELEGRAM", "BOT_CREATED", "Telegram bot created and polling started.");
             }
         } catch (error) {
@@ -66,7 +71,10 @@ export class TelegramBot {
 
     closeBot = () => {
         if (this.bot) {
-            this.bot.close();
+            // stopPolling() lets the open getUpdates request finish. A message it still
+            // delivers is not confirmed, so Telegram sends it again to the next bot.
+            this.bot.removeListener("message", this.handleMessage);
+            this.pollingStopped = Promise.all([this.pollingStopped, this.bot.stopPolling()]);
             this.bot = null;
         }
     }
