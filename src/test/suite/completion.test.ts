@@ -9,30 +9,38 @@ import { Completion } from '../../completion';
 import { LRUCache } from '../../lru-cache';
 import { LlamaServer } from '../../llama-server';
 
-function createCompletion(content: string) {
+function createCompletion(content: string, requests?: { prompts: string[] }) {
     return new Completion({
         configuration: { n_prefix: 8, n_suffix: 8 },
         logger: { addEventLog() {} },
-        statusbar: { showThinkingInfo() {}, showInfo() {} },
+        statusbar: { showThinkingInfo() {}, showInfo() {}, showCachedInfo() {} },
         extraContext: { chunks: [], addFimContextChunks() {} },
         lruResultCache: new LRUCache(8),
-        llamaServer: { getFIMCompletion: async () => ({ content }) },
+        llamaServer: {
+            getFIMCompletion: async (_inputPrefix: string, _inputSuffix: string, prompt: string) => {
+                requests?.prompts.push(prompt);
+                return { content };
+            },
+        },
     } as unknown as Application);
+}
+
+async function getSuggestions(completion: Completion, document: vscode.TextDocument, position: vscode.Position) {
+    const source = new vscode.CancellationTokenSource();
+    try {
+        const items = await completion.getCompletionItems(document, position,
+            { triggerKind: vscode.InlineCompletionTriggerKind.Invoke, selectedCompletionInfo: undefined }, source.token);
+        assert.ok(Array.isArray(items));
+        return items.map(item => item.insertText as string);
+    } finally {
+        source.dispose();
+    }
 }
 
 suite('FIM suffix repetition', () => {
     async function suggestions(text: string, character: number, content: string) {
         const document = await vscode.workspace.openTextDocument({ content: text });
-        const completion = createCompletion(content);
-        const source = new vscode.CancellationTokenSource();
-        try {
-            const items = await completion.getCompletionItems(document, new vscode.Position(0, character),
-                { triggerKind: vscode.InlineCompletionTriggerKind.Invoke, selectedCompletionInfo: undefined }, source.token);
-            assert.ok(Array.isArray(items));
-            return items.map(item => item.insertText);
-        } finally {
-            source.dispose();
-        }
+        return getSuggestions(createCompletion(content), document, new vscode.Position(0, character));
     }
 
     test('discards a suffix echo before trailing spaces on the last line', async () => {
@@ -241,26 +249,36 @@ suite('FIM suffix overlap with new code', () => {
     });
   
 suite('FIM partial accept', () => {
+    /** An empty prompt is the primary FIM request for a blank or whitespace-only line. */
+    function primaryPrompts(requests: { prompts: string[] }) {
+        return requests.prompts.filter(prompt => prompt === '');
+    }
+
+    async function acceptAt(completion: Completion, position: vscode.Position, command: 'insertFirstLine' | 'insertNextWord') {
+        let inserted = '';
+        await completion[command]({
+            selection: { active: position },
+            edit: async (callback: (builder: { insert(at: vscode.Position, text: string): void }) => void) => {
+                callback({
+                    insert: (at, text) => {
+                        // The partial accept must be inserted at the cursor, not at the start or the end of the line
+                        assert.strictEqual(at.line, position.line, 'insert line');
+                        assert.strictEqual(at.character, position.character, 'insert character');
+                        inserted += text;
+                    },
+                });
+                return true;
+            },
+        } as unknown as vscode.TextEditor);
+        return inserted;
+    }
+
     async function accept(lines: string[], content: string, command: 'insertFirstLine' | 'insertNextWord') {
         const document = await vscode.workspace.openTextDocument({ content: lines.join('\n') });
         const position = new vscode.Position(lines.length - 1, lines[lines.length - 1].length);
         const completion = createCompletion(content);
-        const source = new vscode.CancellationTokenSource();
-        try {
-            await completion.getCompletionItems(document, position,
-                { triggerKind: vscode.InlineCompletionTriggerKind.Invoke, selectedCompletionInfo: undefined }, source.token);
-            let inserted = '';
-            await completion[command]({
-                selection: { active: position },
-                edit: async (callback: (builder: { insert(at: vscode.Position, text: string): void }) => void) => {
-                    callback({ insert: (_at, text) => { inserted += text; } });
-                    return true;
-                },
-            } as unknown as vscode.TextEditor);
-            return lines[lines.length - 1] + inserted;
-        } finally {
-            source.dispose();
-        }
+        await getSuggestions(completion, document, position);
+        return lines[lines.length - 1] + await acceptAt(completion, position, command);
     }
 
     test('first line does not repeat the indentation of an empty line', async () => {
@@ -281,5 +299,25 @@ suite('FIM partial accept', () => {
 
     test('first word keeps the space in the middle of a line', async () => {
         assert.strictEqual(await accept(['total ='], ' a + b', 'insertNextWord'), 'total = a');
+    });
+
+    test('a cached suggestion still does not repeat the indentation of an empty line', async () => {
+        const lines = ['def add(a, b):', '    '];
+        const content = '    total = a + b\n    return total';
+        const document = await vscode.workspace.openTextDocument({ content: lines.join('\n') });
+        const position = new vscode.Position(lines.length - 1, lines[lines.length - 1].length);
+        const requests = { prompts: [] as string[] };
+        const completion = createCompletion(content, requests);
+
+        assert.deepStrictEqual(await getSuggestions(completion, document, position), ['total = a + b\n    return total']);
+        assert.deepStrictEqual(primaryPrompts(requests), ['']);
+
+        // The same position again is served from lruResultCache: llama-server is not asked a second time
+        assert.deepStrictEqual(await getSuggestions(completion, document, position), ['total = a + b\n    return total']);
+        assert.deepStrictEqual(primaryPrompts(requests), ['']);
+
+        // ... and the raw cached text is dedented again, so accepting part of it adds no indentation
+        assert.strictEqual(lines[lines.length - 1] + await acceptAt(completion, position, 'insertFirstLine'), '    total = a + b');
+        assert.strictEqual(lines[lines.length - 1] + await acceptAt(completion, position, 'insertNextWord'), '    total');
     });
 });
