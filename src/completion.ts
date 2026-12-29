@@ -122,7 +122,9 @@ export class Completion {
             }
 
             if (!isCachedResponse && newCompletions) this.app.lruResultCache.put(hashKey, newCompletions)
-            this.lastCompletion = this.getCompletionDetails(newCompletions, position, inputPrefix, inputSuffix, prompt);
+            // Store the text as shown: accepting the first line or word inserts it at the cursor
+            const shownCompletions = newCompletions.map(compl => this.removeLeadingSpaces(compl, spacesToRemove));
+            this.lastCompletion = this.getCompletionDetails(shownCompletions, position, inputPrefix, inputSuffix, prompt);
 
             // Run async as not needed for the suggestion
             setTimeout(async () => {
