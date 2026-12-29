@@ -6,7 +6,7 @@ import { Utils } from "../utils";
 import * as axios from "axios";
 import { getOpenAiCompDiscovery, isOpenAiCompProviderAvailableForModelType, OPENAI_COMP_PROVIDERS, OpenAiProvidersKeys, SETTING_TO_MODEL_TYPE } from "../constants";
 import { ServiceUtils } from "./service-utils";
-import { formatOpenAiCompModelItem, OpenAiCompModel } from "./openai-comp-model-item";
+import { formatOpenAiCompModelItem, OpenAiCompModel, selectOpenAiCompModelList } from "./openai-comp-model-item";
 
 export class OpenAiCompModelStrategy implements IAddStrategy {
     private app: Application;
@@ -32,6 +32,7 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
             let endpoint = selProvider.description??""
             let isKeyRequired = true;
             if (endpoint == OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LlamaApp]) isKeyRequired = false
+            if (endpoint == OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.RapidMlx]) isKeyRequired = false
             if (selProvider.label == OpenAiProvidersKeys.Custom){
                 endpoint = await vscode.window.showInputBox({
                     placeHolder: 'endpoint (URL to the API) of an OpenAI compatible provider',
@@ -137,10 +138,7 @@ export class OpenAiCompModelStrategy implements IAddStrategy {
                 requestConfig
             );
 
-            let modelsList: OpenAiCompModel[] = [];
-
-            if (result && result.data && result.data.models) modelsList = result.data.models;
-            else if (result && result.data && result.data.data) modelsList = result.data.data;
+            const modelsList: OpenAiCompModel[] = selectOpenAiCompModelList(result?.data);
 
             if (!Array.isArray(modelsList) || modelsList.length == 0) { return []; }
             // Some providers list more than the usable models in the same catalog

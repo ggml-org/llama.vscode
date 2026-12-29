@@ -11,6 +11,20 @@ export interface OpenAiCompModel {
     } | null;
 }
 
+/**
+ * Picks the model rows from a `/v1/models` response body. The `models` list
+ * (as returned by llama-server) is preferred, but only when its rows carry an
+ * `id` or `name`; some servers also return a `models` list in a different
+ * schema (e.g. `slug`/`display_name` catalog rows) next to the standard
+ * OpenAI `data` list, and then `data` is used.
+ */
+export function selectOpenAiCompModelList(body: any): OpenAiCompModel[] {
+    const models = body?.models;
+    if (Array.isArray(models) && models.length > 0 && models.every((m: any) => m?.id || m?.name)) return models;
+    if (Array.isArray(body?.data)) return body.data;
+    return Array.isArray(models) ? models : [];
+}
+
 function pricePerMillion(value: number | string | null | undefined): string | undefined {
     if (value == null || (typeof value === "string" && !value.trim())) return undefined;
     const price = Number(value);

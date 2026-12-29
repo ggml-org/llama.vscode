@@ -449,10 +449,14 @@ export enum OpenAiProvidersKeys {
   Kunavo = 'Kunavo...',
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
+  Flatkey = 'Flatkey...',
+  RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
 // The "Llama app" provider is available only on Windows and macOS.
 export const IS_LLAMA_APP_SUPPORTED = process.platform === 'win32' || process.platform === 'darwin';
+// The "Rapid-MLX" provider (local MLX server, Apple Silicon) is available only on macOS.
+export const IS_RAPID_MLX_SUPPORTED = process.platform === 'darwin';
 
 export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   ...(IS_LLAMA_APP_SUPPORTED ? { [OpenAiProvidersKeys.LlamaApp]: "http://localhost:9931" } : {}),
@@ -491,6 +495,8 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Kunavo]: "https://api.kunavo.com",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
+  [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
+  ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
 
@@ -532,6 +538,15 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
     modelType: ModelType.Tools,
     // The same catalog also lists image, video and audio models.
     includeModel: model => (model as { kunavo?: { endpoint?: string } } | null)?.kunavo?.endpoint === "chat",
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]]: {
+    requireKey: true,
+    // The same catalog also lists image, video and audio models, and a few text
+    // models that answer only another API format than chat completions.
+    includeModel: model => {
+      const row = model as { type?: string; supported_endpoint_types?: string[] | null } | null;
+      return row?.type === "text" && (row.supported_endpoint_types ?? []).includes("openai");
+    },
   },
 };
 

@@ -252,6 +252,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 { ...requestConfig, responseType: 'stream' as const, signal: abortController.signal }
             );
         } catch (error) {
+            await Utils.readStreamedErrorBody(error, abortController.signal);
             this.logProviderApiError('CHAT_COMPLETIONS_POST_ERROR', completionsUrl, error, trace, `model=${model.id}`);
             throw this.toProviderError(extractProviderApiError(error), error);
         }

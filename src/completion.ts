@@ -135,6 +135,10 @@ export class Completion {
             // Prefix reuse must never match an echo the user was not offered.
             if (!alreadyNormalized) this.cacheNormalizedCompletion(hashKey, newCompletions)
             this.lastCompletion = this.getCompletionDetails(newCompletions, position, inputPrefix, inputSuffix, prompt);
+            if (!isCachedResponse && newCompletions) this.app.lruResultCache.put(hashKey, newCompletions)
+            // Store the text as shown: accepting the first line or word inserts it at the cursor
+            const shownCompletions = newCompletions.map(compl => this.removeLeadingSpaces(compl, spacesToRemove));
+            this.lastCompletion = this.getCompletionDetails(shownCompletions, position, inputPrefix, inputSuffix, prompt);
 
             // Run async as not needed for the suggestion
             setTimeout(async () => {
