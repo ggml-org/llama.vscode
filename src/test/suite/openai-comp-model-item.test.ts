@@ -392,6 +392,30 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers Wafer without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Wafer];
+        assert.strictEqual(endpoint, "https://pass.wafer.ai");
+        assert.strictEqual(endpoint + "/v1/models", "https://pass.wafer.ai/v1/models");
+    });
+
+    test("lists Wafer models without a key prompt or a filter and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Wafer];
+        assert.ok(endpoint);
+        assert.strictEqual(getOpenAiCompDiscovery(endpoint), undefined);
+        assert.strictEqual(isOpenAiCompProviderAvailableForModelType(endpoint, ModelType.Tools), true);
+        const items = selectOpenAiCompModelList({
+            object: "list",
+            data: [
+                { id: "Kimi-K3.1-Pro", object: "model", owned_by: "wafer", max_model_len: 1048576 },
+                { id: "GLM-5.3-Flash", object: "model", owned_by: "wafer", max_model_len: 1048576 },
+            ],
+        }).map(formatOpenAiCompModelItem);
+        assert.deepStrictEqual(items, [
+            { label: "Kimi-K3.1-Pro", description: "Context and pricing not provided", detail: "Kimi-K3.1-Pro" },
+            { label: "GLM-5.3-Flash", description: "Context and pricing not provided", detail: "GLM-5.3-Flash" },
+        ]);
+    });
+
     test("offers a model type restricted provider only for that model type", () => {
         const kunavo = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
         assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, ModelType.Tools), true);
