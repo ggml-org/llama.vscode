@@ -107,6 +107,8 @@ suite('FIM cache after accepting a line', () => {
     test('offers the rest of the suggestion with more lines above than n_prefix', async () => {
         assert.deepStrictEqual(await suggestAfterAcceptedLine(['a', 'b', 'c', 'd']), ['second;']);
     });
+});
+
 suite('FIM suffix overlap with new code', () => {
     async function query(text: string, character: number, content: string, expected: string[], repeat = false,
         followUp?: { typed: string; expected: string[]; freshContent?: string }) {
