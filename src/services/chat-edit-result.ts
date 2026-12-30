@@ -19,23 +19,25 @@ export type ChatEditResult =
     | { ok: false, reason: 'no_content' | 'truncated' | 'error', finishReason?: string };
 
 /**
- * Removes a markdown code fence the model wrapped its answer in: a first line
- * starting with ``` and a last line starting with ``` are dropped.
+ * Remove a wrapper only if the first code block spans the whole answer.
+ * A Markdown file may itself begin or end with a code example.
  */
 export const stripMarkdownFenceLines = (input: string): string => {
     const lines = input.split('\n');
 
-    // Remove the first line if it starts with ```
-    if (lines[0]?.trim().startsWith('```')) {
-        lines.shift();
+    const opening = lines[0].trim().match(/^(`{3,})[^`]*$/);
+    if (!opening) {
+        return input;
     }
-
-    // Remove the last line if it starts with ```
-    if (lines[lines.length - 1]?.trim().startsWith('```')) {
-        lines.pop();
+    // A shorter fence inside a longer wrapper belongs to the example.
+    for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (line.length >= opening[1].length && /^`+$/.test(line)) {
+            return i === lines.length - 1 ? lines.slice(1, i).join('\n') : input;
+        }
     }
-
-    return lines.join('\n');
+    // Keep accepting providers that omit the closing fence.
+    return lines.slice(1).join('\n');
 }
 
 /**
