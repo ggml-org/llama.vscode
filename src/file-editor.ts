@@ -3,12 +3,33 @@ import { Application } from './application';
 import { Utils } from './utils';
 import { ModelType, PERSISTENCE_KEYS } from './constants';
 
+export interface FileEditorDeps {
+    findFiles: (include: vscode.GlobPattern) => Thenable<vscode.Uri[]>;
+    readFile: (uri: vscode.Uri) => Thenable<Uint8Array>;
+    writeFile: (uri: vscode.Uri, content: Uint8Array) => Thenable<void>;
+    openTextDocument: (uri: vscode.Uri) => Thenable<vscode.TextDocument>;
+    withProgress: typeof vscode.window.withProgress;
+    showInformationMessage: (message: string) => Thenable<string | undefined>;
+    showWarningMessage: (message: string) => Thenable<string | undefined>;
+}
+
 export class FileEditor {
     private app: Application;
     private context = "";
+    private deps: FileEditorDeps;
 
-    constructor(application: Application) {
+    constructor(application: Application, deps?: Partial<FileEditorDeps>) {
         this.app = application;
+        this.deps = {
+            findFiles: (include) => vscode.workspace.findFiles(include),
+            readFile: (uri) => vscode.workspace.fs.readFile(uri),
+            writeFile: (uri, content) => vscode.workspace.fs.writeFile(uri, content),
+            openTextDocument: (uri) => vscode.workspace.openTextDocument(uri),
+            withProgress: (options, task) => vscode.window.withProgress(options, task),
+            showInformationMessage: (message) => vscode.window.showInformationMessage(message),
+            showWarningMessage: (message) => vscode.window.showWarningMessage(message),
+            ...deps,
+        };
     }
 
     private escapeWebviewAttr(value: string): string {
@@ -284,15 +305,15 @@ export class FileEditor {
             "\n\nDo you want to continue?")
         if (!shouldContinue) return;
 
-        const files = await vscode.workspace.findFiles(glob);
+        const files = await this.deps.findFiles(glob);
         console.log('Total files to edit:', files.length);
         this.app.statusbar.showTextInfo('Editing files...');
         if (!files || files.length === 0) {
-            vscode.window.showInformationMessage('No files matched the glob pattern.');
+            this.deps.showInformationMessage('No files matched the glob pattern.');
             return;
         }
 
-        await vscode.window.withProgress(
+        await this.deps.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
                 title: 'llama.vscode is editing files with AI',
@@ -301,16 +322,18 @@ export class FileEditor {
             async (progress, token) => {
                 const total = files.length;
                 let processed = 0;
+                let editedCount = 0;
+                let truncatedCount = 0;
                 for (const file of files) {
                     if (token.isCancellationRequested) {
-                        vscode.window.showInformationMessage(`File editing cancelled after ${processed} of ${total} files.`);
+                        this.deps.showInformationMessage(`File editing cancelled after ${editedCount} of ${total} files.`);
                         break;
                     }
                     if (this.app.chatContext.isImageOrVideoFile(file.fsPath)) continue
                     progress.report({ message: `Editing ${processed+1} of ${total}: ${file.fsPath}`, increment: (1 / total) * 100 });
 
                     try {
-                        const originalBuffer = await vscode.workspace.fs.readFile(file);
+                        const originalBuffer = await this.deps.readFile(file);
                         const originalText = Buffer.from(originalBuffer).toString('utf8');
 
                         const completion = await this.app.llamaServer.getChatEditCompletion(
@@ -321,12 +344,25 @@ export class FileEditor {
                             0
                         );
 
-                        if (completion?.choices?.[0]?.message?.content) {
-                            var edited = completion.choices[0].message.content.trim();
+                        const choice = completion?.choices?.[0];
+                        if (choice?.finish_reason === 'length') {
+                            truncatedCount++;
+                            console.warn(`Skipped ${file.fsPath}: AI response was truncated (finish_reason=length).`);
+                        } else if (choice?.message?.content) {
+                            let edited = choice.message.content.trim();
                             edited = Utils.removeFirstAndLastLinesIfBackticks(edited);
-                            await vscode.workspace.fs.writeFile(file, Buffer.from(edited, 'utf8'));
+                            const trailingNewline = originalText.endsWith('\r\n')
+                                ? '\r\n'
+                                : originalText.endsWith('\n')
+                                  ? '\n'
+                                  : '';
+                            if (trailingNewline && !edited.endsWith('\n')) {
+                                edited += trailingNewline;
+                            }
+                            await this.deps.writeFile(file, Buffer.from(edited, 'utf8'));
+                            editedCount++;
                             if (this.app.configuration.rag_enabled) {
-                                const document = await vscode.workspace.openTextDocument(file);
+                                const document = await this.deps.openTextDocument(file);
                                 this.app.chatContext.udpateFileIndexing(document.uri.fsPath, document.getText())
                             }
                         }
@@ -336,8 +372,14 @@ export class FileEditor {
                     processed++;
                 }
                 if (!token.isCancellationRequested) {
-                    vscode.window.showInformationMessage(`Edited ${processed} of ${total} files.`);
-                    this.app.statusbar.showTextInfo(`Edited ${processed} of ${total}`);
+                    if (truncatedCount > 0) {
+                        this.deps.showWarningMessage(
+                            `Edited ${editedCount} of ${total} files (${truncatedCount} skipped because the AI response was truncated).`
+                        );
+                    } else {
+                        this.deps.showInformationMessage(`Edited ${editedCount} of ${total} files.`);
+                    }
+                    this.app.statusbar.showTextInfo(`Edited ${editedCount} of ${total}`);
                 }
                 this.app.statusbar.showTextInfo(``)
             }
