@@ -2,6 +2,8 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as fs from 'fs';
+import * as os from 'os';
 import { Tools } from '../../tools';
 import { Application } from '../../application';
 import { Utils } from '../../utils';
@@ -644,5 +646,99 @@ suite('Tools catalog and per-command tool selection', () => {
 
         assert.ok(!tools.getSelectableToolNames().some(name => name.trim() === ''));
         assert.deepStrictEqual(tools.getToolSchemasForSelection(['']), []);
+    });
+});
+
+// edit_file and multi_edit_file write with fs, so no save event reaches the RAG
+// index: the tools must update it themselves, under the absolute path the index
+// uses, after every successful edit - and only then.
+suite('Tools edits update the RAG index', () => {
+    let root: string;
+    let indexed: Array<{ filePath: string; content: string }>;
+    let ragEnabled: boolean;
+    let tools: Tools;
+
+    suiteSetup(async () => {
+        root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'llama-vscode-rag-edit-'));
+        Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+            configurable: true,
+            get: () => [{ uri: vscode.Uri.file(root), name: path.basename(root), index: 0 }]
+        });
+    });
+    suiteTeardown(async () => {
+        if (realWorkspaceFolders) Object.defineProperty(vscode.workspace, 'workspaceFolders', realWorkspaceFolders);
+        await fs.promises.rm(root, { recursive: true, force: true });
+    });
+
+    setup(async () => {
+        indexed = [];
+        ragEnabled = true;
+        await fs.promises.writeFile(path.join(root, 'a.ts'), 'const a = 1;\n');
+        const app = {
+            configuration: {
+                get rag_enabled() { return ragEnabled; },
+                tools_permissions_mode: 'AllowAll'
+            },
+            chatContext: {
+                udpateFileIndexing: (filePath: string, content: string) => indexed.push({ filePath, content })
+            }
+        };
+        tools = new Tools(app as unknown as Application);
+    });
+
+    const expectedPath = () => vscode.Uri.file(path.join(root, 'a.ts')).fsPath;
+
+    test('edit_file with a relative path indexes the absolute path', async () => {
+        await tools.readFile(JSON.stringify({ file_path: 'a.ts', should_read_entire_file: true }));
+        const result = await tools.editFile(JSON.stringify({ file_path: 'a.ts', search: 'a = 1', replace: 'a = 2' }));
+
+        assert.ok(Utils.isEditSuccess(result), result);
+        assert.deepStrictEqual(indexed, [{ filePath: expectedPath(), content: 'const a = 2;\n' }]);
+    });
+
+    test('edit_file with an absolute path indexes the edited file', async () => {
+        const absolute = path.join(root, 'a.ts');
+        await tools.readFile(JSON.stringify({ file_path: absolute, should_read_entire_file: true }));
+        const result = await tools.editFile(JSON.stringify({ file_path: absolute, search: 'a = 1', replace: 'a = 3' }));
+
+        assert.ok(Utils.isEditSuccess(result), result);
+        assert.deepStrictEqual(indexed, [{ filePath: expectedPath(), content: 'const a = 3;\n' }]);
+    });
+
+    test('edit_file that creates a file indexes it', async () => {
+        const result = await tools.editFile(JSON.stringify({ file_path: 'b.ts', search: '', replace: 'const b = 1;\n' }));
+
+        assert.ok(Utils.isEditSuccess(result), result);
+        assert.deepStrictEqual(indexed, [{
+            filePath: vscode.Uri.file(path.join(root, 'b.ts')).fsPath, content: 'const b = 1;\n'
+        }]);
+        await fs.promises.rm(path.join(root, 'b.ts'));
+    });
+
+    test('multi_edit_file indexes the edited file', async () => {
+        await tools.readFile(JSON.stringify({ file_path: 'a.ts', should_read_entire_file: true }));
+        const result = await tools.multiEditFile(JSON.stringify({
+            file_path: 'a.ts', edits: [{ old_string: 'const', new_string: 'let' }, { old_string: '1', new_string: '4' }]
+        }));
+
+        assert.ok(Utils.isEditSuccess(result), result);
+        assert.deepStrictEqual(indexed, [{ filePath: expectedPath(), content: 'let a = 4;\n' }]);
+    });
+
+    test('a failed edit does not touch the index', async () => {
+        await tools.readFile(JSON.stringify({ file_path: 'a.ts', should_read_entire_file: true }));
+        const result = await tools.editFile(JSON.stringify({ file_path: 'a.ts', search: 'missing', replace: 'x' }));
+
+        assert.ok(!Utils.isEditSuccess(result), result);
+        assert.deepStrictEqual(indexed, []);
+    });
+
+    test('nothing is indexed when RAG is disabled', async () => {
+        ragEnabled = false;
+        await tools.readFile(JSON.stringify({ file_path: 'a.ts', should_read_entire_file: true }));
+        const result = await tools.editFile(JSON.stringify({ file_path: 'a.ts', search: 'a = 1', replace: 'a = 5' }));
+
+        assert.ok(Utils.isEditSuccess(result), result);
+        assert.deepStrictEqual(indexed, []);
     });
 });
