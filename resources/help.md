@@ -307,6 +307,7 @@ only_one_local_model - if true - on selecting a local model, the other selected 
 ### How to use it 
 In the source control panel just click on the star button (near the commit button).  
 This generate a commit message, based on the current changes.   
+The message is generated for the repository whose repository view the button belongs to. When several git repositories are open and the command is run from the command palette, a picker asks which repository to use. The same picker is used by the `get_diff` agent tool, which asks once per call and returns an empty diff when the picker is cancelled.   
 
 ![Generate a commit message](https://github.com/user-attachments/assets/25f5d1ae-3673-4416-ba52-7615969c1bb3)## Health check
 
