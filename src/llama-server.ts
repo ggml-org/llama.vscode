@@ -277,8 +277,6 @@ export class LlamaServer {
         | { key: string; expiresAt: number; limits: ResolvedModelTokenLimits }
         | undefined;
     private readonly defaultRequestParams = {
-        top_k: 40,
-        top_p: 0.99,
         stream: false,
         samplers: ["top_k", "top_p", "infill"],
         cache_prompt: true,
@@ -317,7 +315,7 @@ export class LlamaServer {
             prompt: additional_context + this. app.prompts.replacePlaceholders(this.app.configuration.openai_prompt_template, replacements),
             max_tokens: this.app.configuration.n_predict,
             temperature: 0.1,
-            top_p: this.defaultRequestParams.top_p,
+            top_p: this.app.configuration.top_p,
             stream: this.defaultRequestParams.stream,
         });
 
@@ -367,6 +365,8 @@ export class LlamaServer {
             prompt,
             n_predict: this.app.configuration.n_predict,
             n_cmpl: this.app.configuration.max_parallel_completions,
+            top_k: this.app.configuration.top_k,
+            top_p: this.app.configuration.top_p,
             ...this.defaultRequestParams,
             ...(nindent && { n_indent: nindent }),
             t_max_prompt_ms: this.app.configuration.t_max_prompt_ms,
@@ -1222,7 +1222,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                 const finalize = () => {
                     message.content = fullContent || null;
-                    if (toolCalls.length > 0) message.tool_calls = toolCalls;
+                    const compactToolCalls = toolCalls.filter(Boolean);
+                    if (compactToolCalls.length > 0) message.tool_calls = compactToolCalls;
 
                     recordTokenUsage();
 
@@ -1324,7 +1325,15 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                         if (Array.isArray(delta.tool_calls)) {
                             for (const tc of delta.tool_calls) {
-                                const idx = typeof tc.index === 'number' ? tc.index : 0;
+                                let idx: number;
+                                if (typeof tc.index === 'number' && Number.isInteger(tc.index) && tc.index >= 0) {
+                                    idx = tc.index;
+                                } else if (typeof tc.id === 'string' && tc.id) {
+                                    const existingIdx = toolCalls.findIndex(existing => existing?.id === tc.id);
+                                    idx = existingIdx >= 0 ? existingIdx : toolCalls.length;
+                                } else {
+                                    idx = toolCalls.length > 0 ? toolCalls.length - 1 : 0;
+                                }
                                 if (!toolCalls[idx]) {
                                     toolCalls[idx] = { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
                                 }
@@ -1360,7 +1369,17 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                     for (const line of lines) {
                         if (handleSseLine(line)) return;
                     }
-                    if (!finishReason) finishReason = 'stop';
+                    // Neither [DONE] nor a finish reason arrived: the connection
+                    // was closed in the middle of the answer. Reporting it as
+                    // 'stop' would present the partial answer as a finished one.
+                    if (!finishReason) {
+                        const error = { message: 'The connection was closed before the answer was complete' };
+                        this.logApiError('TOOLS_STREAM', 'POST', uri, error, `model=${model || 'none'}`, trace);
+                        recordTokenUsage();
+                        teardownStream();
+                        resolve({ ...this.createErrorResponse(error), ...responseData });
+                        return;
+                    }
                     finalize();
                 });
 
@@ -1374,6 +1393,7 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                 });
             });
         } catch (err) {
+            await Utils.readStreamedErrorBody(err, abortSignal);
             this.logApiError('TOOLS_STREAM', 'POST', uri, err, `model=${model || 'none'}`, trace);
             return this.createErrorResponse(this.extractApiError(err));
         }

@@ -252,6 +252,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 { ...requestConfig, responseType: 'stream' as const, signal: abortController.signal }
             );
         } catch (error) {
+            await Utils.readStreamedErrorBody(error, abortController.signal);
             this.logProviderApiError('CHAT_COMPLETIONS_POST_ERROR', completionsUrl, error, trace, `model=${model.id}`);
             throw this.toProviderError(extractProviderApiError(error), error);
         }
@@ -371,7 +372,15 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                     if (Array.isArray(delta.tool_calls)) {
                         toolCallDeltaCount += delta.tool_calls.length;
                         for (const tc of delta.tool_calls) {
-                            const idx: number = typeof tc.index === 'number' ? tc.index : 0;
+                            let idx: number;
+                            if (typeof tc.index === 'number' && Number.isInteger(tc.index) && tc.index >= 0) {
+                                idx = tc.index;
+                            } else if (typeof tc.id === 'string' && tc.id) {
+                                const existingIdx = toolCalls.findIndex(existing => existing?.id === tc.id);
+                                idx = existingIdx >= 0 ? existingIdx : toolCalls.length;
+                            } else {
+                                idx = toolCalls.length > 0 ? toolCalls.length - 1 : 0;
+                            }
                             if (!toolCalls[idx]) {
                                 toolCalls[idx] = { id: '', name: '', arguments: '' };
                             }
@@ -419,8 +428,17 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             };
 
             const finalize = () => {
-                for (const tc of toolCalls) {
-                    if (tc.id && tc.name) {
+                // Neither [DONE] nor a finish reason arrived: the connection was
+                // closed in the middle of the answer. Text streamed so far must
+                // not be handed to the user as a finished answer, and a
+                // half-received tool call must not be executed. The agent stream
+                // reports the same condition with the same message.
+                const incomplete = !doneReceived && !lastFinishReason;
+
+                // A tool call of an unfinished stream can be truncated, so it is
+                // only reported once the stream proved it reached the end.
+                for (const tc of incomplete ? [] : toolCalls) {
+                    if (tc && tc.id && tc.name) {
                         try {
                             progress.report(
                                 new vscode.LanguageModelToolCallPart(tc.id, tc.name, JSON.parse(tc.arguments || '{}'))
@@ -474,6 +492,17 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                             ? this.createReasoningOnlyEmptyResponseError()
                             : this.createEmptyResponseError()
                     );
+                    return;
+                }
+
+                // An unfinished stream is only an error when it produced
+                // something: a stream that returned nothing is still reported as
+                // an empty response above.
+                if (incomplete) {
+                    const error = { message: 'The connection was closed before the answer was complete' };
+                    this.logProviderApiError('CHAT_COMPLETIONS_STREAM_ERROR', completionsUrl, error, trace, `model=${model.id}`);
+                    rejectOnce(this.createIncompleteResponseError());
+                    teardownStream();
                     return;
                 }
 
@@ -1058,6 +1087,15 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
     private createReasoningOnlyEmptyResponseError(): Error & { cause?: unknown } {
         const error = new Error(
             'The model used the entire output budget on internal reasoning and returned no visible answer. Try again, compact the conversation again, start a new chat, or disable reasoning for this model.'
+        ) as Error & { cause?: unknown };
+        error.name = 'LanguageModelProviderError';
+        error.stack = undefined;
+        return error;
+    }
+
+    private createIncompleteResponseError(): Error & { cause?: unknown } {
+        const error = new Error(
+            'The connection was closed before the answer was complete. Try again, compact the conversation again, or start a new chat.'
         ) as Error & { cause?: unknown };
         error.name = 'LanguageModelProviderError';
         error.stack = undefined;
