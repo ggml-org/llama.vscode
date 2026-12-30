@@ -271,8 +271,10 @@ suite('LlamaChatModelProvider Test Suite', () => {
 			throw new Error(`Unexpected GET ${url}`);
 		}) as typeof axios.get;
 
+		// The final event carries the finish reason: a stream that ends without
+		// any marker is treated as an incomplete answer (see the test below).
 		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
-			data: streamByByte('data: {"choices":[{"delta":{"content":"final answer: 你好🌍"}}]}'),
+			data: streamByByte('data: {"choices":[{"delta":{"content":"final answer: 你好🌍"},"finish_reason":"stop"}]}'),
 		})) as typeof axios.post;
 
 		const provider = new LlamaChatModelProvider(new MockApplication() as unknown as Application);
@@ -919,5 +921,170 @@ suite('LlamaChatModelProvider Test Suite', () => {
 		);
 
 		assert.strictEqual(reportedParts.length, 0);
+	});
+
+	test('rejects a chat stream that closes before the answer is complete', async () => {
+		(axios as typeof axios & { get: typeof axios.get }).get = (async (url: string) => {
+			if (url.endsWith('/v1/models')) {
+				return {
+					data: {
+						data: [
+							{
+								id: 'mock-model',
+								owned_by: 'llamacpp',
+							},
+						],
+					},
+				};
+			}
+
+			if (url.includes('/props')) {
+				return {
+					data: {
+						default_generation_settings: {
+							n_ctx: 65536,
+						},
+					},
+				};
+			}
+
+			throw new Error(`Unexpected GET ${url}`);
+		}) as typeof axios.get;
+
+		const text = 'data: {"choices":[{"delta":{"content":"I will now"}}]}\n';
+		const toolCall = 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":"}}]}}]}\n';
+
+		// Closed without a finish reason and without [DONE]: the partial answer
+		// must not be presented as a finished one, and a half-received tool call
+		// must not be executed.
+		for (const body of [text, text + toolCall]) {
+			const app = new MockApplication();
+			(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+				data: streamByByte(body),
+			})) as typeof axios.post;
+
+			const provider = new LlamaChatModelProvider(app as unknown as Application);
+			const reportedParts: vscode.LanguageModelResponsePart[] = [];
+
+			await assert.rejects(
+				() => provider.provideLanguageModelChatResponse(
+					{
+						id: 'mock-model',
+						name: 'mock-model',
+						family: 'llama-vscode',
+						version: '1',
+						maxInputTokens: 65536,
+						maxOutputTokens: 4096,
+						capabilities: {
+							toolCalling: true,
+							imageInput: false,
+						},
+					},
+					[
+						{
+							role: vscode.LanguageModelChatMessageRole.User,
+							content: [new vscode.LanguageModelTextPart('say hello')],
+						},
+					] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+					{} as vscode.ProvideLanguageModelChatResponseOptions,
+					{ report: part => reportedParts.push(part) },
+					new vscode.CancellationTokenSource().token,
+				),
+				(error: unknown) => {
+					assert.ok(error instanceof Error);
+					assert.strictEqual(error.name, 'LanguageModelProviderError');
+					assert.match(error.message, /before the answer was complete/i);
+					assert.strictEqual(error.stack, undefined);
+					return true;
+				}
+			);
+
+			assert.ok(reportedParts.every(part => part instanceof vscode.LanguageModelTextPart));
+			assert.ok(app.eventLogs.some(entry => entry.includes('CHAT_COMPLETIONS_STREAM_ERROR')));
+			// No spurious "Stream error during generation" from the teardown.
+			assert.ok(!app.eventLogs.some(entry => entry.includes('Stream error during generation')));
+		}
+
+		// Either marker is enough: some servers send only one of them.
+		for (const end of ['data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n', 'data: [DONE]\n', 'data: [DONE]']) {
+			(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+				data: streamByByte(text + end),
+			})) as typeof axios.post;
+
+			const provider = new LlamaChatModelProvider(new MockApplication() as unknown as Application);
+			const reportedParts: vscode.LanguageModelResponsePart[] = [];
+
+			await provider.provideLanguageModelChatResponse(
+				{
+					id: 'mock-model',
+					name: 'mock-model',
+					family: 'llama-vscode',
+					version: '1',
+					maxInputTokens: 65536,
+					maxOutputTokens: 4096,
+					capabilities: {
+						toolCalling: true,
+						imageInput: false,
+					},
+				},
+				[
+					{
+						role: vscode.LanguageModelChatMessageRole.User,
+						content: [new vscode.LanguageModelTextPart('say hello')],
+					},
+				] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+				{} as vscode.ProvideLanguageModelChatResponseOptions,
+				{ report: part => reportedParts.push(part) },
+				new vscode.CancellationTokenSource().token,
+			);
+
+			assert.deepStrictEqual(
+				reportedParts.map(part => part instanceof vscode.LanguageModelTextPart ? part.value : part.constructor.name),
+				['I will now']
+			);
+		}
+
+		// A tool call that did reach the end is still reported.
+		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+			data: streamByByte(
+				'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\"README.md\\"}"}}]}}]}\n' +
+				'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n' +
+				'data: [DONE]\n'
+			),
+		})) as typeof axios.post;
+
+		const reported: vscode.LanguageModelResponsePart[] = [];
+		await new LlamaChatModelProvider(new MockApplication() as unknown as Application).provideLanguageModelChatResponse(
+			{
+				id: 'mock-model',
+				name: 'mock-model',
+				family: 'llama-vscode',
+				version: '1',
+				maxInputTokens: 65536,
+				maxOutputTokens: 4096,
+				capabilities: {
+					toolCalling: true,
+					imageInput: false,
+				},
+			},
+			[
+				{
+					role: vscode.LanguageModelChatMessageRole.User,
+					content: [new vscode.LanguageModelTextPart('read a file')],
+				},
+			] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+			{} as vscode.ProvideLanguageModelChatResponseOptions,
+			{ report: part => reported.push(part) },
+			new vscode.CancellationTokenSource().token,
+		);
+
+		assert.deepStrictEqual(
+			reported.map(part =>
+				part instanceof vscode.LanguageModelToolCallPart
+					? [part.callId, part.name, part.input]
+					: part.constructor.name
+			),
+			[['call_1', 'read_file', { path: 'README.md' }]]
+		);
 	});
 });
