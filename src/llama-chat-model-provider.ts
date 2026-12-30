@@ -372,7 +372,15 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                     if (Array.isArray(delta.tool_calls)) {
                         toolCallDeltaCount += delta.tool_calls.length;
                         for (const tc of delta.tool_calls) {
-                            const idx: number = typeof tc.index === 'number' ? tc.index : 0;
+                            let idx: number;
+                            if (typeof tc.index === 'number' && Number.isInteger(tc.index) && tc.index >= 0) {
+                                idx = tc.index;
+                            } else if (typeof tc.id === 'string' && tc.id) {
+                                const existingIdx = toolCalls.findIndex(existing => existing?.id === tc.id);
+                                idx = existingIdx >= 0 ? existingIdx : toolCalls.length;
+                            } else {
+                                idx = toolCalls.length > 0 ? toolCalls.length - 1 : 0;
+                            }
                             if (!toolCalls[idx]) {
                                 toolCalls[idx] = { id: '', name: '', arguments: '' };
                             }
@@ -430,7 +438,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                 // A tool call of an unfinished stream can be truncated, so it is
                 // only reported once the stream proved it reached the end.
                 for (const tc of incomplete ? [] : toolCalls) {
-                    if (tc.id && tc.name) {
+                    if (tc && tc.id && tc.name) {
                         try {
                             progress.report(
                                 new vscode.LanguageModelToolCallPart(tc.id, tc.name, JSON.parse(tc.arguments || '{}'))
