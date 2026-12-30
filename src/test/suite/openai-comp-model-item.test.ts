@@ -260,6 +260,15 @@ suite("OpenAI-compatible model picker", () => {
         }
     });
 
+    test("uses the GMI Cloud origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.GmiCloud];
+        assert.strictEqual(endpoint + "/v1/models", "https://api.gmi-serving.com/v1/models");
+        for (const id of ["deepseek-ai/DeepSeek-V4-Flash", "zai-org/GLM-5.4", "Qwen/Qwen3.8-27B"]) {
+          const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
     test("uses the Voight origin once and keeps exact model IDs", () => {
         const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Voight];
         assert.strictEqual(endpoint + "/v1/models", "https://gateway.voight.xyz/v1/models");
@@ -363,7 +372,7 @@ suite("OpenAI-compatible model picker", () => {
             OpenAiProvidersKeys.Onomeo, OpenAiProvidersKeys.WorldRouter, OpenAiProvidersKeys.Airub,
             OpenAiProvidersKeys.Atlara, OpenAiProvidersKeys.Infer, OpenAiProvidersKeys.Scrokroad,
             OpenAiProvidersKeys.NiceAI, OpenAiProvidersKeys.OpenLux, OpenAiProvidersKeys.Hopscotch,
-            OpenAiProvidersKeys.MoonshotAI, OpenAiProvidersKeys.Fluence,
+            OpenAiProvidersKeys.MoonshotAI, OpenAiProvidersKeys.Fluence, OpenAiProvidersKeys.GmiCloud,
         ]) {
             assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], { requireKey: true });
         }
