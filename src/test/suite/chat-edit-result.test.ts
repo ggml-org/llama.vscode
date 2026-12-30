@@ -111,7 +111,27 @@ suite('Chat edit result', () => {
         assert.strictEqual(crlf.ok ? crlf.content : '', 'a\r\nb\r\n');
     });
 
+    test('preserves code blocks that are part of a Markdown document', () => {
+        const block = '```ts\nconst a = 1;\n```';
+        for (const document of [
+            '# Example\n\n' + block,
+            block + '\n\nSee above.',
+            block + '\n\nAnother example:\n\n' + block,
+        ]) {
+            const result = buildChatEditContent(choice(document, 'stop'), document + '\n');
+            assert.deepStrictEqual(result, { ok: true, content: document + '\n' });
+        }
+    });
+
+    test('strips a longer outer fence around a Markdown example', () => {
+        const document = '# Example\n\n```ts\nconst a = 1;\n```';
+        assert.strictEqual(stripMarkdownFenceLines('````md\n' + document + '\n````'), document);
+    });
+
     test('stripMarkdownFenceLines only drops fence lines', () => {
+        assert.strictEqual(stripMarkdownFenceLines('```js\na'), 'a');
+        assert.strictEqual(stripMarkdownFenceLines('```'), '');
+        assert.strictEqual(stripMarkdownFenceLines('```inline```'), '```inline```');
         assert.strictEqual(stripMarkdownFenceLines('a\nb'), 'a\nb');
         assert.strictEqual(stripMarkdownFenceLines('```\na\n```'), 'a');
         assert.strictEqual(stripMarkdownFenceLines('```js\na\nb\n```'), 'a\nb');
