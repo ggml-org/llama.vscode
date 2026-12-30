@@ -4,6 +4,7 @@ import { Utils } from './utils';
 import { LlamaChatResponse } from "./types";
 import { Chat } from 'openai/resources';
 import { ModelType, PERSISTENCE_KEYS } from './constants';
+import { resolveChatEditRequest, stripMarkdownFenceLines } from './services/chat-edit-result';
 
 export class TextEditor {
     private app: Application;
@@ -286,11 +287,31 @@ export class TextEditor {
                 return;
             }
 
-            if (!data || !data.choices[0].message.content) {
+            // A truncated or failed answer carries no usable code: showing it in the
+            // diff view let the file be replaced with a partial copy on accept.
+            const resolved = resolveChatEditRequest(data?.choices?.[0]);
+            if (!resolved.ok) {
+                if (resolved.reason === 'no_content') {
+                    vscode.window.showInformationMessage('No suggestions available');
+                } else {
+                    const details = `${resolved.reason} | finish_reason=${resolved.finishReason ?? 'unknown'}`;
+                    console.warn(`Edit with AI skipped: the AI response was not used (${details}).`);
+                    this.app.logger.addEventLog('FILE_EDIT', 'SKIPPED_RESPONSE', `selection | ${details}`);
+                    vscode.window.showWarningMessage(
+                        resolved.reason === 'truncated'
+                            ? 'The AI response was truncated (finish_reason=length), so no suggestion is shown. Try a smaller selection or a model with a larger context.'
+                            : 'The AI request failed, so no suggestion is shown.'
+                    );
+                }
+                return;
+            }
+            this.currentSuggestion = stripMarkdownFenceLines(resolved.content.trim());
+            if (!this.currentSuggestion.trim()) {
+                // A fence-only answer leaves nothing to offer; accepting an
+                // empty suggestion would just delete the selection.
                 vscode.window.showInformationMessage('No suggestions available');
                 return;
             }
-            this.currentSuggestion = Utils.removeFirstAndLastLinesIfBackticks(data.choices[0].message.content.trim());
             this.currentSuggestion = Utils.addLeadingSpaces(this.currentSuggestion, this.removedSpaces)
             // Show the suggestion in a diff view
             await this.showDiffView(editor, this.currentSuggestion);

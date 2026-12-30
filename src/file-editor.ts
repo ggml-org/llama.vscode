@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
 import { Application } from './application';
 import { Utils } from './utils';
 import { ModelType, PERSISTENCE_KEYS } from './constants';
+import { buildChatEditContent } from './services/chat-edit-result';
 
 export interface FileEditorDeps {
     findFiles: (include: vscode.GlobPattern) => Thenable<vscode.Uri[]>;
@@ -323,7 +325,7 @@ export class FileEditor {
                 const total = files.length;
                 let processed = 0;
                 let editedCount = 0;
-                let truncatedCount = 0;
+                let skippedFiles: string[] = [];
                 for (const file of files) {
                     if (token.isCancellationRequested) {
                         this.deps.showInformationMessage(`File editing cancelled after ${editedCount} of ${total} files.`);
@@ -345,21 +347,18 @@ export class FileEditor {
                         );
 
                         const choice = completion?.choices?.[0];
-                        if (choice?.finish_reason === 'length') {
-                            truncatedCount++;
-                            console.warn(`Skipped ${file.fsPath}: AI response was truncated (finish_reason=length).`);
-                        } else if (choice?.message?.content) {
-                            let edited = choice.message.content.trim();
-                            edited = Utils.removeFirstAndLastLinesIfBackticks(edited);
-                            const trailingNewline = originalText.endsWith('\r\n')
-                                ? '\r\n'
-                                : originalText.endsWith('\n')
-                                  ? '\n'
-                                  : '';
-                            if (trailingNewline && !edited.endsWith('\n')) {
-                                edited += trailingNewline;
+                        const result = buildChatEditContent(choice, originalText);
+                        if (!result.ok) {
+                            // A truncated (or failed) answer must never reach the file:
+                            // it would silently replace the file with a partial copy.
+                            const details = `${result.reason} | finish_reason=${choice?.finish_reason ?? 'unknown'}`;
+                            console.warn(`Skipped ${file.fsPath}: AI response was not used (${details}).`);
+                            if (result.reason !== 'no_content') {
+                                skippedFiles.push(file.fsPath);
+                                this.app.logger.addEventLog('FILE_EDIT', 'SKIPPED_RESPONSE', `file=${file.fsPath} | ${details}`);
                             }
-                            await this.deps.writeFile(file, Buffer.from(edited, 'utf8'));
+                        } else {
+                            await this.deps.writeFile(file, Buffer.from(result.content, 'utf8'));
                             editedCount++;
                             if (this.app.configuration.rag_enabled) {
                                 const document = await this.deps.openTextDocument(file);
@@ -372,9 +371,10 @@ export class FileEditor {
                     processed++;
                 }
                 if (!token.isCancellationRequested) {
-                    if (truncatedCount > 0) {
+                    if (skippedFiles.length > 0) {
+                        const names = skippedFiles.map(f => path.basename(f)).join(', ');
                         this.deps.showWarningMessage(
-                            `Edited ${editedCount} of ${total} files (${truncatedCount} skipped because the AI response was truncated).`
+                            `Edited ${editedCount} of ${total} files (${skippedFiles.length} skipped because the AI response was truncated or failed). Skipped: ${names}`
                         );
                     } else {
                         this.deps.showInformationMessage(`Edited ${editedCount} of ${total} files.`);
