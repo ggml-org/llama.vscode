@@ -420,7 +420,16 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             };
 
             const finalize = () => {
-                for (const tc of toolCalls) {
+                // Neither [DONE] nor a finish reason arrived: the connection was
+                // closed in the middle of the answer. Text streamed so far must
+                // not be handed to the user as a finished answer, and a
+                // half-received tool call must not be executed. The agent stream
+                // reports the same condition with the same message.
+                const incomplete = !doneReceived && !lastFinishReason;
+
+                // A tool call of an unfinished stream can be truncated, so it is
+                // only reported once the stream proved it reached the end.
+                for (const tc of incomplete ? [] : toolCalls) {
                     if (tc.id && tc.name) {
                         try {
                             progress.report(
@@ -475,6 +484,17 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                             ? this.createReasoningOnlyEmptyResponseError()
                             : this.createEmptyResponseError()
                     );
+                    return;
+                }
+
+                // An unfinished stream is only an error when it produced
+                // something: a stream that returned nothing is still reported as
+                // an empty response above.
+                if (incomplete) {
+                    const error = { message: 'The connection was closed before the answer was complete' };
+                    this.logProviderApiError('CHAT_COMPLETIONS_STREAM_ERROR', completionsUrl, error, trace, `model=${model.id}`);
+                    rejectOnce(this.createIncompleteResponseError());
+                    teardownStream();
                     return;
                 }
 
@@ -1059,6 +1079,15 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
     private createReasoningOnlyEmptyResponseError(): Error & { cause?: unknown } {
         const error = new Error(
             'The model used the entire output budget on internal reasoning and returned no visible answer. Try again, compact the conversation again, start a new chat, or disable reasoning for this model.'
+        ) as Error & { cause?: unknown };
+        error.name = 'LanguageModelProviderError';
+        error.stack = undefined;
+        return error;
+    }
+
+    private createIncompleteResponseError(): Error & { cause?: unknown } {
+        const error = new Error(
+            'The connection was closed before the answer was complete. Try again, compact the conversation again, or start a new chat.'
         ) as Error & { cause?: unknown };
         error.name = 'LanguageModelProviderError';
         error.stack = undefined;

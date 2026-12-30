@@ -134,8 +134,6 @@ export class Completion {
             // Store only the displayed text (also for a speculative cache hit).
             // Prefix reuse must never match an echo the user was not offered.
             if (!alreadyNormalized) this.cacheNormalizedCompletion(hashKey, newCompletions)
-            this.lastCompletion = this.getCompletionDetails(newCompletions, position, inputPrefix, inputSuffix, prompt);
-            if (!isCachedResponse && newCompletions) this.app.lruResultCache.put(hashKey, newCompletions)
             // Store the text as shown: accepting the first line or word inserts it at the cursor
             const shownCompletions = newCompletions.map(compl => this.removeLeadingSpaces(compl, spacesToRemove));
             this.lastCompletion = this.getCompletionDetails(shownCompletions, position, inputPrefix, inputSuffix, prompt);
@@ -290,12 +288,15 @@ export class Completion {
     // lines. Only exact whole-line matches from the suffix sent to the model are
     // candidates; a closing delimiter on its own can be required by new code.
     private trimFollowingLineEcho = (suggestionLines: string[], suffixLines: string[]): string[] => {
+        // A delimiter-only prefix of the echoed tail (a closing bracket, `else`, ...)
+        // may still be code the new text needs, so only the lines after it are trimmed.
         const overlap = (lines: string[]) => {
             for (let count = Math.min(lines.length - 1, suffixLines.length); count > 0; count--) {
                 const tail = lines.slice(-count);
-                if (tail.some(line => /[\p{L}\p{N}_]/u.test(line)) &&
-                    tail.every((line, index) => line === suffixLines[index])) {
-                    return count;
+                if (tail.every((line, index) => line === suffixLines[index])) {
+                    let keep = 0;
+                    while (keep < tail.length && !Completion.hasCodeChars(tail[keep])) keep++;
+                    return count - keep;
                 }
             }
             return 0;
@@ -315,7 +316,7 @@ export class Completion {
             const trimmedSuffix = lineSuffix.trimEnd();
             // The model can reproduce the suffix but omit trailing whitespace.
             // Do not infer an echo from a punctuation-only suffix.
-            if (trimmedSuffix !== lineSuffix && /[\p{L}\p{N}_]/u.test(trimmedSuffix) &&
+            if (trimmedSuffix !== lineSuffix && Completion.hasCodeChars(trimmedSuffix) &&
                 suggestionLines[0].endsWith(trimmedSuffix)) {
                 return suggestionLines[0].slice(0, -trimmedSuffix.length);
             }
@@ -324,6 +325,9 @@ export class Completion {
 
         return suggestionLines.join("\n");
     }
+
+    // Letters, digits and `_`: a line with none of them is punctuation/whitespace only.
+    private static hasCodeChars = (line: string): boolean => /[\p{L}\p{N}_]/u.test(line);
 
     // Keep only the last n_prefix lines, as in the prefix of the next request. Otherwise its cache key is different.
     private limitPrefixLines = (inputPrefix: string): string => {
@@ -354,6 +358,7 @@ export class Completion {
                 futureSuggestions.push(futureSuggestion)
             }
             let futureHashKey = this.app.lruResultCache.getHash(futureInputPrefix + "|" + futureInputSuffix + "|" + futurePrompt);
+            // Raw text: not normalized here, so it must not be flagged in normalizedCache.
             this.app.lruResultCache.put(futureHashKey, futureSuggestions);
         }
     }
