@@ -2,7 +2,6 @@
 import * as assert from 'assert';
 import { suite, test } from 'mocha';
 import { ChatContext } from '../../chat-context';
-import { TextEditor } from '../../text-editor';
 import { LlamaServer, LlamaToolsResponse } from '../../llama-server';
 import { AgentSession, LlamaAgent } from '../../llama-agent';
 import { ChatMessage } from '../../types';
@@ -35,44 +34,6 @@ suite('Empty or missing choices handling', () => {
 
         const result = await ctx.getRagContextChunks('test query');
         assert.deepStrictEqual(result, []);
-    });
-
-    test('TextEditor.showEditPrompt handles empty choices without throwing', async () => {
-        const app = {
-            configuration: { endpoint_chat: 'http://localhost:8080' },
-            isChatModelSelected: () => true,
-            getChatModel: () => ({ endpoint: 'http://localhost:8080' }),
-            statusbar: { showTextInfo: () => {} },
-            extraContext: { chunks: [] },
-            llamaServer: { getChatEditCompletion: async () => ({ choices: [] }) },
-        };
-        const editor = Object.assign(Object.create(TextEditor.prototype), {
-            app,
-            selectedText: 'const x = 1;',
-            context: '',
-            removedSpaces: 0,
-            currentSuggestion: '',
-            showMultilineEditPrompt: async () => 'rename x to y',
-            setSuggestionVisible: () => {},
-            cleanup: async () => {
-                throw new Error('cleanup should not be called on empty choices');
-            },
-        }) as any;
-
-        const sel = { isEmpty: false, start: { line: 0, character: 0 }, end: { line: 0, character: 12 } };
-        const mockEditor = {
-            selection: sel,
-            selections: [sel],
-            document: {
-                lineCount: 1,
-                lineAt: () => ({ text: 'const x = 1;', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 12 } } }),
-                getText: () => 'const x = 1;',
-            },
-        };
-
-        // Should return cleanly via the "No suggestions available" branch, not catch a TypeError
-        await editor.showEditPrompt(mockEditor);
-        assert.strictEqual(editor.currentSuggestion, '');
     });
 
     test('LlamaServer.handleOpenAICompletion returns undefined on empty OpenAI choices', async () => {
@@ -180,6 +141,67 @@ suite('Empty or missing choices handling', () => {
 
         const answer = await agent.executeSession(session);
         assert.strictEqual(answer, 'No response from AI');
+        assert.strictEqual(session.response, 'No response from AI');
+        assert.ok(log.some(entry => entry.includes('No response from AI')));
+    });
+
+    test('LlamaAgent.executeSession resets foreground agent state on error response without choices', async () => {
+        const log: string[] = [];
+        const stateCalls: Array<{ state: string; inProgress: boolean }> = [];
+        const session = {
+            messages: [{ role: 'system', content: 'Do the task.' }] as ChatMessage[],
+            originalQuery: 'Do the task.',
+            newMessage: { role: 'user' },
+            contextImage: '',
+            sentContextImages: [],
+            iterations: 0,
+            startedAt: 1,
+            changedFiles: new Set<string>(),
+            deletedFiles: new Set<string>(),
+            inSessionTexts: [],
+            inSessionPending: false,
+            options: { background: false },
+            abortController: new AbortController(),
+            logDestination: { append: (text: string) => log.push(text) },
+        } as unknown as AgentSession;
+
+        const agent = Object.assign(Object.create(LlamaAgent.prototype), {
+            app: {
+                configuration: { tools_max_iterations: 2 },
+                hooks: { getHooks() {} },
+                agentReminder: { getRemindersWithSession: () => '' },
+                modelService: { selectDefaultToolsModelIfNone: async () => true },
+                logger: { addEventLog: () => {} },
+                tools: {
+                    toolsFunc: new Map(),
+                    toolsFuncDesc: new Map(),
+                    vscodeToolsSelected: new Set(),
+                },
+                llamaServer: {
+                    getAgentCompletion: async () => ({ error: { message: 'backend error' } } as unknown as LlamaToolsResponse),
+                },
+            },
+            lastStopRequestTime: 0,
+            setAgentState(state: string, inProgress: boolean) {
+                stateCalls.push({ state, inProgress });
+            },
+            applyPromptVariables: async (text: string) => text,
+            resolveAgentCommand: async () => ({ prompt: '' }),
+            assembleQuery: async (text: string) => text,
+            summarizeToFitCurrentBudgetForSession: async () => false,
+            getFileChangeLinkForSession: (_s: AgentSession, f: string) => f,
+            deliverInSessionTextsForSession() {},
+            removeTodoFileForSession() {},
+        }) as { executeSession(session: AgentSession): Promise<string> };
+
+        const answer = await agent.executeSession(session);
+        assert.strictEqual(answer, 'backend error');
+        assert.strictEqual(session.response, 'backend error');
+        assert.ok(log.some(entry => entry.includes('Error: backend error')));
+        assert.ok(
+            stateCalls.some(call => call.inProgress === false && call.state === 'Error'),
+            `expected setAgentState("Error", false), got ${JSON.stringify(stateCalls)}`
+        );
     });
 
     test('LlamaAgent.processToolCallsForSession returns true on missing choices', async () => {

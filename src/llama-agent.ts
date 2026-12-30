@@ -1253,10 +1253,15 @@ export class LlamaAgent {
                         const errorMessage = data.error?.message;
                         if (errorMessage) {
                             session.logDestination.append("Error: " + errorMessage + "  \n");
+                            session.response = errorMessage;
+                            if (!session.options.background) {
+                                this.setAgentState("Error", false, session);
+                            }
                             return errorMessage;
                         }
                         this.app.logger.addEventLog('AGENT', 'NO_RESPONSE', `iteration=${session.iterations}`);
                         session.logDestination.append("No response from AI" + "  \n");
+                        session.response = "No response from AI";
                         if (!session.options.background) {
                             this.setAgentState("AI not responding", false, session);
                         }
