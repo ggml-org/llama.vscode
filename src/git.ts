@@ -90,11 +90,20 @@ export class Git {
         }
     }
 
-    private selectRepository = async (repositories: any[], sourceControl?: vscode.SourceControl): Promise<any | undefined> => {
+    private selectRepository = async (repositories: any[], sourceControl?: vscode.SourceControl, title?: string): Promise<any | undefined> => {
         if (sourceControl) {
             const rootUri = sourceControl.rootUri?.toString();
+            if (!rootUri) {
+                // A source control registered without a root folder (or an argument
+                // coming from another extension) cannot be mapped to a repository,
+                // so say so instead of reporting a repository that was not found.
+                vscode.window.showErrorMessage('the selected source control has no root folder');
+                return undefined;
+            }
             const repo = repositories.find(repository => repository.rootUri.toString() === rootUri);
-            if (!repo) vscode.window.showErrorMessage('git repository not found');
+            if (!repo) {
+                vscode.window.showErrorMessage('git repository not found');
+            }
             return repo;
         }
         if (repositories.length === 1) return repositories[0];
@@ -104,7 +113,9 @@ export class Git {
             description: repository.rootUri.fsPath,
             repository
         }));
-        const selected = await vscode.window.showQuickPick(items, { title: 'Select a repository to generate a commit message for' });
+        const selected = await vscode.window.showQuickPick(items, {
+            title: title ?? 'Select a repository to generate a commit message for'
+        });
         return selected?.repository;
     }
 
@@ -120,7 +131,10 @@ export class Git {
             vscode.window.showErrorMessage('can`t use on non git dir');
             return "";
         }
-        const repo = git.repositories[0];
+        // The agent tool has no repository button to click, so ask when the
+        // workspace holds several repositories instead of silently using the first one.
+        const repo = await this.selectRepository(git.repositories, undefined, 'Select a repository to get the diff for');
+        if (!repo) return "";
 
         try {
             let diff = await repo.diff(true);
@@ -139,7 +153,7 @@ export class Git {
             return diff??"";
             
         } catch (error) {
-            vscode.window.showErrorMessage(`errors in generateCommitMessage: ${error instanceof Error ? error.message : String(error)}`);
+            vscode.window.showErrorMessage(`errors in getLatestChanges: ${error instanceof Error ? error.message : String(error)}`);
             return "";
         }
     }
