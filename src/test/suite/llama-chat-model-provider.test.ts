@@ -889,4 +889,152 @@ suite('LlamaChatModelProvider Test Suite', () => {
 
 		assert.strictEqual(reportedParts.length, 0);
 	});
+
+	test('accumulates streamed tool_calls without index field as separate tool calls', async () => {
+		(axios as typeof axios & { get: typeof axios.get }).get = (async (url: string) => {
+			if (url.endsWith('/v1/models')) {
+				return { data: { data: [{ id: 'mock-model', meta: { n_ctx_train: 65536 } }] } };
+			}
+			if (url.includes('/props')) {
+				return { data: { default_generation_settings: { n_ctx: 65536 } } };
+			}
+			throw new Error(`Unexpected GET ${url}`);
+		}) as typeof axios.get;
+
+		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+			data: Readable.from([
+				'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":"}}]}}]}\n',
+				'data: {"choices":[{"delta":{"tool_calls":[{"type":"function","function":{"arguments":"\\"a.ts\\"}"}}]}}]}\n',
+				'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"list_dir","arguments":"{\\"dir\\":\\"src\\"}"}}]}}]}\n',
+				'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+				'data: [DONE]\n',
+			]),
+		})) as typeof axios.post;
+
+		const provider = new LlamaChatModelProvider(new MockApplication() as unknown as Application);
+		const reportedParts: vscode.LanguageModelResponsePart[] = [];
+
+		await provider.provideLanguageModelChatResponse(
+			{
+				id: 'mock-model',
+				name: 'mock-model',
+				family: 'llama-vscode',
+				version: '1',
+				maxInputTokens: 65536,
+				maxOutputTokens: 4096,
+				capabilities: { toolCalling: true, imageInput: false },
+			},
+			[
+				{
+					role: vscode.LanguageModelChatMessageRole.User,
+					content: [new vscode.LanguageModelTextPart('read and list')],
+				},
+			] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+			{} as vscode.ProvideLanguageModelChatResponseOptions,
+			{ report: part => reportedParts.push(part) },
+			new vscode.CancellationTokenSource().token,
+		);
+
+		assert.strictEqual(reportedParts.length, 2);
+		const first = reportedParts[0] as vscode.LanguageModelToolCallPart;
+		const second = reportedParts[1] as vscode.LanguageModelToolCallPart;
+		assert.strictEqual(first.callId, 'call_1');
+		assert.strictEqual(first.name, 'read_file');
+		assert.deepStrictEqual(first.input, { path: 'a.ts' });
+		assert.strictEqual(second.callId, 'call_2');
+		assert.strictEqual(second.name, 'list_dir');
+		assert.deepStrictEqual(second.input, { dir: 'src' });
+	});
+
+	test('handles sparse tool_calls indices without throwing in finalize', async () => {
+		(axios as typeof axios & { get: typeof axios.get }).get = (async (url: string) => {
+			if (url.endsWith('/v1/models')) {
+				return { data: { data: [{ id: 'mock-model', meta: { n_ctx_train: 65536 } }] } };
+			}
+			if (url.includes('/props')) {
+				return { data: { default_generation_settings: { n_ctx: 65536 } } };
+			}
+			throw new Error(`Unexpected GET ${url}`);
+		}) as typeof axios.get;
+
+		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+			data: Readable.from([
+				'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_sparse","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\"b.ts\\"}"}}]}}]}\n',
+				'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+				'data: [DONE]\n',
+			]),
+		})) as typeof axios.post;
+
+		const provider = new LlamaChatModelProvider(new MockApplication() as unknown as Application);
+		const reportedParts: vscode.LanguageModelResponsePart[] = [];
+
+		await provider.provideLanguageModelChatResponse(
+			{
+				id: 'mock-model',
+				name: 'mock-model',
+				family: 'llama-vscode',
+				version: '1',
+				maxInputTokens: 65536,
+				maxOutputTokens: 4096,
+				capabilities: { toolCalling: true, imageInput: false },
+			},
+			[
+				{
+					role: vscode.LanguageModelChatMessageRole.User,
+					content: [new vscode.LanguageModelTextPart('read b.ts')],
+				},
+			] as unknown as readonly vscode.LanguageModelChatRequestMessage[],
+			{} as vscode.ProvideLanguageModelChatResponseOptions,
+			{ report: part => reportedParts.push(part) },
+			new vscode.CancellationTokenSource().token,
+		);
+
+		assert.strictEqual(reportedParts.length, 1);
+		const part = reportedParts[0] as vscode.LanguageModelToolCallPart;
+		assert.strictEqual(part.callId, 'call_sparse');
+		assert.strictEqual(part.name, 'read_file');
+		assert.deepStrictEqual(part.input, { path: 'b.ts' });
+	});
+
+	test('LlamaServer accumulates streamed tool_calls without index and compacts sparse indices', async () => {
+		const app = new MockApplication();
+		const server = new LlamaServer({
+			...app,
+			configuration: { ...app.configuration, ai_model: 'mock-model', endpoint_tools: 'http://127.0.0.1:8080' },
+			getToolsModel: () => undefined,
+			tools: { addSelectedTools() {}, getTools: () => [], vscodeTools: [], clearToolSearch() {} },
+		} as unknown as Application);
+
+		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+			data: Readable.from([
+				'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_a","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":"}}]}}]}\n',
+				'data: {"choices":[{"delta":{"tool_calls":[{"type":"function","function":{"arguments":"\\"x.ts\\"}"}}]}}]}\n',
+				'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_b","type":"function","function":{"name":"list_dir","arguments":"{\\"dir\\":\\"src\\"}"}}]}}]}\n',
+				'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+				'data: [DONE]\n',
+			]),
+		})) as typeof axios.post;
+
+		const resNoIndex = await server.getAgentCompletion([], false);
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.length, 2);
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.[0].id, 'call_a');
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.[0].function.name, 'read_file');
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.[0].function.arguments, '{"path":"x.ts"}');
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.[1].id, 'call_b');
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.[1].function.name, 'list_dir');
+		assert.strictEqual(resNoIndex?.choices[0].message.tool_calls?.[1].function.arguments, '{"dir":"src"}');
+
+		(axios as typeof axios & { post: typeof axios.post }).post = (async () => ({
+			data: Readable.from([
+				'data: {"choices":[{"delta":{"tool_calls":[{"index":2,"id":"call_s","type":"function","function":{"name":"read_file","arguments":"{}"}}]}}]}\n',
+				'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+				'data: [DONE]\n',
+			]),
+		})) as typeof axios.post;
+
+		const resSparse = await server.getAgentCompletion([], false);
+		assert.strictEqual(resSparse?.choices[0].message.tool_calls?.length, 1);
+		assert.strictEqual(resSparse?.choices[0].message.tool_calls?.[0].id, 'call_s');
+		assert.strictEqual(resSparse?.choices[0].message.tool_calls?.[0].function.name, 'read_file');
+	});
 });

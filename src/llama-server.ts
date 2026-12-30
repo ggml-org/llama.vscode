@@ -1219,7 +1219,8 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                 const finalize = () => {
                     message.content = fullContent || null;
-                    if (toolCalls.length > 0) message.tool_calls = toolCalls;
+                    const compactToolCalls = toolCalls.filter(Boolean);
+                    if (compactToolCalls.length > 0) message.tool_calls = compactToolCalls;
 
                     recordTokenUsage();
 
@@ -1321,7 +1322,15 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                         if (Array.isArray(delta.tool_calls)) {
                             for (const tc of delta.tool_calls) {
-                                const idx = typeof tc.index === 'number' ? tc.index : 0;
+                                let idx: number;
+                                if (typeof tc.index === 'number' && Number.isInteger(tc.index) && tc.index >= 0) {
+                                    idx = tc.index;
+                                } else if (typeof tc.id === 'string' && tc.id) {
+                                    const existingIdx = toolCalls.findIndex(existing => existing?.id === tc.id);
+                                    idx = existingIdx >= 0 ? existingIdx : toolCalls.length;
+                                } else {
+                                    idx = toolCalls.length > 0 ? toolCalls.length - 1 : 0;
+                                }
                                 if (!toolCalls[idx]) {
                                     toolCalls[idx] = { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
                                 }
