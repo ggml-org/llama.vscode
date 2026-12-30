@@ -325,6 +325,23 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers HaryAI without a duplicate API version segment", () => {
+        assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.HaryAI], "https://api.haryai.com");
+    });
+
+    test("discovers only HaryAI chat models", () => {
+        const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.HaryAI]];
+        assert.ok(discovery?.includeModel);
+        assert.strictEqual(discovery.requireKey, true);
+        const ids = [
+            { id: "deepseek-flash", model_type: "text" },
+            { id: "gpt-image-2.6-flare", model_type: "image" },
+            { id: "happywan", model_type: "video" },
+            { id: "doubao-seed-audio-1-5-261128", model_type: "audio" },
+            { id: "deepseek-v4-flash" },
+        ].filter(discovery.includeModel).map(m => m.id);
+        assert.deepStrictEqual(ids, ["deepseek-flash"]);
+     });
     test("registers Flatkey without a duplicate API version segment", () => {
         const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey];
         assert.strictEqual(endpoint, "https://router.flatkey.ai");
