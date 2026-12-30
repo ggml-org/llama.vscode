@@ -454,6 +454,7 @@ export enum OpenAiProvidersKeys {
   Voight = 'Voight...',
   Flatkey = 'Flatkey...',
   DropRouter = 'DropRouter...',
+  AiApi = 'AI API (aiapi.network)...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -504,6 +505,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Voight]: "https://gateway.voight.xyz",
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
   [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
+  [OpenAiProvidersKeys.AiApi]: "https://api.aiapi.network",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
@@ -561,6 +563,11 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
       const row = model as { type?: string; supported_endpoint_types?: string[] | null } | null;
       return row?.type === "text" && (row.supported_endpoint_types ?? []).includes("openai");
     },
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AiApi]]: {
+    requireKey: true,
+    // The same catalog also lists image, video and audio models.
+    includeModel: model => ["text", "embeddings"].includes((model as { type?: string } | null)?.type ?? ""),
   },
 };
 
