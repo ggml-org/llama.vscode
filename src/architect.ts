@@ -264,8 +264,8 @@ export class Architect {
     registerGenarateCommitMsg = (context: vscode.ExtensionContext) => {
         const generateCommitCommand = vscode.commands.registerCommand(
             'extension.generateGitCommitMessage',
-            async () => {
-                await this.app.git.generateCommitMessage();
+            async (sourceControl?: vscode.SourceControl) => {
+                await this.app.git.generateCommitMessage(sourceControl);
             }
         );
         context.subscriptions.push(generateCommitCommand);

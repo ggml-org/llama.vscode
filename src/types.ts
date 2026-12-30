@@ -28,7 +28,10 @@ export interface LlamaResponse {
 }
 
 export interface LlamaChatResponse {
-    choices: [{message:{content?: string}}];
+    choices: [{
+        message: { content?: string };
+        finish_reason?: string | null;
+    }];
 }
 
 export interface ChunkEntry {

@@ -11,19 +11,32 @@
   "dependencies": {
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-markdown": "^9.0.1"
+    "react-markdown": "^9.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "type": "module",
   "devDependencies": {
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "css-loader": "^6.8.1",
-    "html-webpack-plugin": "^5.5.3",
     "style-loader": "^3.3.3",
     "ts-loader": "^9.4.4",
     "typescript": "^5.1.6",
-    "webpack": "^5.88.2",
+    "webpack": "5.105.4",
     "webpack-cli": "^5.1.4",
-    "webpack-dev-server": "^4.15.1"
+    "webpack-dev-server": "^6.4.1"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "fast-uri": "^3.1.9",
+    "mdast-util-to-hast": "^13.2.2",
+    "nanoid": "^3.3.12",
+    "picomatch": "^4.0.4",
+    "postcss": "^8.5.8",
+    "postcss-selector-parser": "^7.1.8",
+    "qs": "^6.14.1",
+    "semver": "^7.8.6",
+    "source-map-js": "^1.2.3",
+    "terser": "^5.51.4"
   }
 } 

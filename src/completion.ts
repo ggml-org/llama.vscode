@@ -16,6 +16,9 @@ interface CompletionDetails {
 export class Completion {
     private app: Application
     private isRequestInProgress = false
+    // Speculative requests can cache raw text, while displayed candidates are
+    // already normalized. Tracking array identity avoids stale flags on eviction.
+    private normalizedCache = new WeakSet<string[]>();
     isForcedNewRequest = false
     lastCompletion: CompletionDetails = {completions: [], complIndex: 0, position: new vscode.Position(0, 0), inputPrefix: "", inputSuffix: "", prompt: ""};
 
@@ -77,8 +80,10 @@ export class Completion {
         try {
             let data: LlamaResponse | undefined
             let hashKey = this.app.lruResultCache.getHash(inputPrefix + "|" + inputSuffix + "|" + prompt)
-            let completions = this.getCachedCompletion(hashKey, inputPrefix, inputSuffix, prompt)
+            const cached = this.getCachedCompletion(hashKey, inputPrefix, inputSuffix, prompt)
+            let completions = cached?.completions
             let isCachedResponse = !this.isForcedNewRequest && completions != undefined
+            const alreadyNormalized = isCachedResponse && cached?.normalized === true
             if (!isCachedResponse) {
                 this.isForcedNewRequest = false
                 if (token.isCancellationRequested){
@@ -104,15 +109,20 @@ export class Completion {
 
             for (let compl of completions){
                 let suggestionLines = compl.split(/\r?\n/)
-                Utils.removeTrailingNewLines(suggestionLines);
+                if (!alreadyNormalized) {
+                    Utils.removeTrailingNewLines(suggestionLines);
+                    if (lineSuffix === "") {
+                        suggestionLines = this.trimFollowingLineEcho(suggestionLines, suffixLines);
+                    }
 
-                if (this.shouldDiscardSuggestion(suggestionLines, document, position, linePrefix, lineSuffix)) {
-                    continue
-                } else {
+                    if (this.shouldDiscardSuggestion(suggestionLines, document, position, linePrefix, lineSuffix)) {
+                        continue;
+                    }
                     compl = this.updateSuggestion(suggestionLines, lineSuffix);
-                    newCompletions.push(compl);
-                    if (firstComplLines.length == 0) firstComplLines = suggestionLines;
-                }     
+                }
+                if (compl === "") continue;
+                newCompletions.push(compl);
+                if (firstComplLines.length == 0) firstComplLines = suggestionLines;
             }
             if (newCompletions.length == 0){
                 this.app.statusbar.showInfo(undefined);
@@ -121,8 +131,12 @@ export class Completion {
                     return [];
             }
 
-            if (!isCachedResponse && newCompletions) this.app.lruResultCache.put(hashKey, newCompletions)
-            this.lastCompletion = this.getCompletionDetails(newCompletions, position, inputPrefix, inputSuffix, prompt);
+            // Store only the displayed text (also for a speculative cache hit).
+            // Prefix reuse must never match an echo the user was not offered.
+            if (!alreadyNormalized) this.cacheNormalizedCompletion(hashKey, newCompletions)
+            // Store the text as shown: accepting the first line or word inserts it at the cursor
+            const shownCompletions = newCompletions.map(compl => this.removeLeadingSpaces(compl, spacesToRemove));
+            this.lastCompletion = this.getCompletionDetails(shownCompletions, position, inputPrefix, inputSuffix, prompt);
 
             // Run async as not needed for the suggestion
             setTimeout(async () => {
@@ -177,9 +191,14 @@ export class Completion {
         return str.slice(i);
     }
 
+    private cacheNormalizedCompletion = (hashKey: string, completions: string[]) => {
+        this.normalizedCache.add(completions);
+        this.app.lruResultCache.put(hashKey, completions);
+    }
+
     private getCachedCompletion = (hashKey: string, inputPrefix: string, inputSuffix: string, prompt: string) => {
         let result = this.app.lruResultCache.get(hashKey);
-        if (result != undefined) return result
+        if (result != undefined) return { completions: result, normalized: this.normalizedCache.has(result) }
         for (let i = prompt.length; i >= 0; i--) {
             let newPrompt = prompt.slice(0, i)
             let promptCut = prompt.slice(i)
@@ -192,7 +211,7 @@ export class Completion {
                     completions.push(compl.slice(prompt.length - newPrompt.length))
                 }
             }
-            if (completions.length > 0) return completions;
+            if (completions.length > 0) return { completions, normalized: this.normalizedCache.has(result) };
         }
 
         return undefined
@@ -265,14 +284,56 @@ export class Completion {
         return discardSuggestion;
     }
 
+    // At end of line, a generated tail can repeat the first following document
+    // lines. Only exact whole-line matches from the suffix sent to the model are
+    // candidates; a closing delimiter on its own can be required by new code.
+    private trimFollowingLineEcho = (suggestionLines: string[], suffixLines: string[]): string[] => {
+        // A delimiter-only prefix of the echoed tail (a closing bracket, `else`, ...)
+        // may still be code the new text needs, so only the lines after it are trimmed.
+        const overlap = (lines: string[]) => {
+            for (let count = Math.min(lines.length - 1, suffixLines.length); count > 0; count--) {
+                const tail = lines.slice(-count);
+                if (tail.every((line, index) => line === suffixLines[index])) {
+                    let keep = 0;
+                    while (keep < tail.length && !Completion.hasCodeChars(tail[keep])) keep++;
+                    return count - keep;
+                }
+            }
+            return 0;
+        };
+        const count = overlap(suggestionLines);
+        if (count === 0) return suggestionLines;
+        const remaining = suggestionLines.slice(0, -count);
+        // Multiple adjacent matching tails may be deliberate repetitions.
+        // Leave such ambiguous suggestions alone.
+        return overlap(remaining) > 0 ? suggestionLines : remaining;
+    }
+
     // cut part of the completion in some special cases
     updateSuggestion = (suggestionLines: string[], lineSuffix: string) => {
         if (lineSuffix.trim() != "") {
             if (suggestionLines[0].endsWith(lineSuffix)) return suggestionLines[0].slice(0, -lineSuffix.length);
+            const trimmedSuffix = lineSuffix.trimEnd();
+            // The model can reproduce the suffix but omit trailing whitespace.
+            // Do not infer an echo from a punctuation-only suffix.
+            if (trimmedSuffix !== lineSuffix && Completion.hasCodeChars(trimmedSuffix) &&
+                suggestionLines[0].endsWith(trimmedSuffix)) {
+                return suggestionLines[0].slice(0, -trimmedSuffix.length);
+            }
             if (suggestionLines.length > 1) return suggestionLines[0];
         }
 
         return suggestionLines.join("\n");
+    }
+
+    // Letters, digits and `_`: a line with none of them is punctuation/whitespace only.
+    private static hasCodeChars = (line: string): boolean => /[\p{L}\p{N}_]/u.test(line);
+
+    // Keep only the last n_prefix lines, as in the prefix of the next request. Otherwise its cache key is different.
+    private limitPrefixLines = (inputPrefix: string): string => {
+        const lines = inputPrefix.slice(0, -1).split(/\r?\n/);
+        const nPrefix = this.app.configuration.n_prefix;
+        return lines.length > nPrefix ? lines.slice(lines.length - nPrefix).join('\n') + '\n' : inputPrefix;
     }
 
     private  cacheFutureSuggestion = async (inputPrefix: string, inputSuffix: string, prompt: string, suggestionLines: string[]) => {
@@ -280,12 +341,8 @@ export class Completion {
         let futureInputSuffix = inputSuffix;
         let futurePrompt = prompt + suggestionLines[0];
         if (suggestionLines.length > 1) {
-            futureInputPrefix = inputPrefix + prompt + suggestionLines.slice(0, -1).join('\n') + '\n';
+            futureInputPrefix = this.limitPrefixLines(inputPrefix + prompt + suggestionLines.slice(0, -1).join('\n') + '\n');
             futurePrompt = suggestionLines[suggestionLines.length - 1];
-            let futureInputPrefixLines = futureInputPrefix.slice(0,-1).split(/\r?\n/)
-            if (futureInputPrefixLines.length > this.app.configuration.n_prefix){
-                futureInputPrefix = futureInputPrefixLines.slice(futureInputPrefixLines.length - this.app.configuration.n_prefix).join('\n')+ '\n';
-            }
         }
         let futureHashKey = this.app.lruResultCache.getHash(futureInputPrefix + "|" + futureInputSuffix + "|" + futurePrompt)
         let cached_completion = this.app.lruResultCache.get(futureHashKey)
@@ -301,6 +358,7 @@ export class Completion {
                 futureSuggestions.push(futureSuggestion)
             }
             let futureHashKey = this.app.lruResultCache.getHash(futureInputPrefix + "|" + futureInputSuffix + "|" + futurePrompt);
+            // Raw text: not normalized here, so it must not be flagged in normalizedCache.
             this.app.lruResultCache.put(futureHashKey, futureSuggestions);
         }
     }
@@ -309,13 +367,13 @@ export class Completion {
         // For one line suggestion there is nothing to cache
         if (suggestionLines.length > 1) {
             let futureInputSuffix = inputSuffix;
-            let futureInputPrefix = inputPrefix + prompt + suggestionLines[0] + '\n';
+            let futureInputPrefix = this.limitPrefixLines(inputPrefix + prompt + suggestionLines[0] + '\n');
             let futurePrompt = "";
             let futureHashKey = this.app.lruResultCache.getHash(futureInputPrefix + "|" + futureInputSuffix + "|" + futurePrompt)
             let futureSuggestion = suggestionLines.slice(1).join('\n')
             let cached_completion = this.app.lruResultCache.get(futureHashKey)
             if (cached_completion != undefined) return;
-            else this.app.lruResultCache.put(futureHashKey, [futureSuggestion])
+            else this.cacheNormalizedCompletion(futureHashKey, [futureSuggestion])
         }
     }
 

@@ -103,7 +103,21 @@ export class HtmlText {
 
     /** Removes all tags and decodes entities - good for titles, snippets, one liners. */
     static stripTags = (input: string): string => {
-        return HtmlText.collapseWhitespace(HtmlText.decodeEntities(input.replace(/<[^>]*>/g, ' ')));
+        return HtmlText.collapseWhitespace(HtmlText.decodeEntities(HtmlText.removeInlineTags(input).replace(/<[^>]*>/g, ' ')));
+    }
+
+    /**
+     * Inline tags are not word breaks: <span>np</span><span>.</span><span>array</span> is "np.array".
+     * Only labels without any separator (<a>one</a><a>two</a>) still need a space.
+     * <wbr> only marks where a long word may wrap: Hash<wbr>Map is "HashMap".
+     */
+    private static removeInlineTags = (html: string): string => {
+        const text = html.replace(/<wbr\s*\/?>/gi, '');
+        return text.replace(/(?:<\/?(?:a|abbr|b|code|em|i|kbd|mark|samp|small|span|strong|tt|u|var)\s*\/?>)+/gi,
+            (tags: string, offset: number) => {
+                const betweenWords = /^[\p{L}\p{N}]{2}$/u.test(text.charAt(offset - 1) + text.charAt(offset + tags.length));
+                return betweenWords ? ' ' : '';
+            });
     }
 
     static extractTitle = (html: string): string => {
@@ -279,14 +293,31 @@ export class HtmlText {
         return -1;
     }
 
+    /** Text of a <pre> block: only the markup is removed, indentation and line breaks are kept. */
+    private static preToText = (html: string): string => {
+        const text = html
+            .replace(/^\s+(?=<code\b)/i, '')
+            .replace(/<br\s*\/?>(?:\s*<\/(?:div|li|p)\s*>)?/gi, '\n')
+            // Some highlighters wrap every line in a block element instead of using line breaks
+            .replace(/\n?<\/(?:div|li|p)\s*>/gi, '\n')
+            .replace(/<[^>]+>/g, '');
+        return HtmlText.decodeEntities(text)
+            .replace(/\r\n?/g, '\n')
+            .replace(/\u00a0/g, ' ')
+            .replace(/[\u200b\u200c\u200d]/g, '')
+            .replace(/^(?:[ \t]*\n)+/, '')
+            .trimEnd();
+    }
+
     /**
      * Converts HTML into readable plain text / simple markdown.
-     * Headings become markdown headings, list items and rows become "- " items.
+     * Headings become markdown headings, list items and rows become "- " items,
+     * <pre> blocks keep their whitespace.
      */
     static toText = (html: string): string => {
         if (!html) return '';
 
-        let text = html.replace(/<!--[\s\S]*?-->/g, ' ');
+        let text = html.replace(/<!--[\s\S]*?-->/g, '');
 
         // Remove everything that never contains readable content
         const skip = 'script|style|noscript|template|svg|canvas|iframe|object|embed|head|nav|footer|aside|form|select|textarea|button|dialog|menu|figcaption';
@@ -307,6 +338,16 @@ export class HtmlText {
             text = container[2];
         }
 
+        // The odd parts are the contents of the <pre> blocks
+        return text.split(/<pre\b[^>]*>([\s\S]*?)<\/pre\s*>/i)
+            .map((part, index) => index % 2 === 1 ? HtmlText.preToText(part) : HtmlText.proseToText(part))
+            .filter(part => part !== '')
+            .join('\n\n');
+    }
+
+    private static proseToText = (html: string): string => {
+        let text = HtmlText.removeInlineTags(html);
+
         // Keep some structure
         text = text.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_match, level: string, inner: string) => {
             const value = inner.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -314,7 +355,7 @@ export class HtmlText {
         });
         text = text.replace(/<li\b[^>]*>/gi, '\n- ').replace(/<\/li\s*>/gi, '');
         text = text.replace(/<br\s*\/?>/gi, '\n');
-        text = text.replace(/<\/(p|div|ul|ol|tr|td|th|section|article|blockquote|pre|table|main|header|figure|dd|dt|dl|code)\s*>/gi, '\n\n');
+        text = text.replace(/<\/(p|div|ul|ol|tr|td|th|section|article|blockquote|pre|table|main|header|figure|dd|dt|dl)\s*>/gi, '\n\n');
 
         // Remaining tags
         text = text.replace(/<[^>]+>/g, ' ');

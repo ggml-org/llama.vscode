@@ -264,6 +264,25 @@ suite("OpenAI-compatible model picker", () => {
         const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.GmiCloud];
         assert.strictEqual(endpoint + "/v1/models", "https://api.gmi-serving.com/v1/models");
         for (const id of ["deepseek-ai/DeepSeek-V4-Flash", "zai-org/GLM-5.4", "Qwen/Qwen3.8-27B"]) {
+          const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+    test("uses the Voight origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Voight];
+        assert.strictEqual(endpoint + "/v1/models", "https://gateway.voight.xyz/v1/models");
+        for (const id of ["qwen/qwen3.8-27b", "z-ai/glm-5.4", "openai/gpt-oss-20b"]) {
+            const item = formatOpenAiCompModelItem({ id });
+            assert.strictEqual(item.label, id);
+            assert.strictEqual(item.detail, id);
+        }
+    });
+  
+    test("uses the DropRouter origin once and keeps exact model IDs", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.DropRouter];
+        assert.strictEqual(endpoint + "/v1/models", "https://droprouter.com/v1/models");
+        for (const id of ["glm-5.4", "deepseek-v4.1-flash"]) {
             const item = formatOpenAiCompModelItem({ id });
             assert.strictEqual(item.label, id);
             assert.strictEqual(item.detail, id);
@@ -306,6 +325,31 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers Flatkey without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey];
+        assert.strictEqual(endpoint, "https://router.flatkey.ai");
+        assert.strictEqual(endpoint + "/v1/models", "https://router.flatkey.ai/v1/models");
+    });
+
+    test("discovers only Flatkey models that answer chat completions", () => {
+        const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]];
+        assert.ok(discovery?.includeModel);
+        assert.strictEqual(discovery.requireKey, true);
+        assert.strictEqual(discovery.modelType, undefined);
+        const items = [
+            { id: "deepseek-v4-1-flash-1214", type: "text", supported_endpoint_types: ["anthropic", "openai"] },
+            { id: "text-other-format", type: "text", supported_endpoint_types: ["anthropic"] },
+            { id: "image-model", type: "image", supported_endpoint_types: ["image-generation", "openai"] },
+            { id: "video-model", type: "video", supported_endpoint_types: ["video"] },
+            { id: "audio-model", type: "audio", supported_endpoint_types: ["video-to-music"] },
+            { id: "unknown" },
+            { id: "missing", type: "text", supported_endpoint_types: null },
+        ].filter(discovery.includeModel).map(formatOpenAiCompModelItem);
+        assert.deepStrictEqual(items, [
+            { label: "deepseek-v4-1-flash-1214", description: "Context and pricing not provided", detail: "deepseek-v4-1-flash-1214" },
+        ]);
+    });
+
     test("offers a model type restricted provider only for that model type", () => {
         const kunavo = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
         assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, ModelType.Tools), true);
@@ -334,7 +378,7 @@ suite("OpenAI-compatible model picker", () => {
         }
         assert.strictEqual(OPENAI_COMP_DISCOVERY["https://example.invalid"], undefined);
         // Providers which answer the model listing without a key are not keyed here
-        for (const key of [OpenAiProvidersKeys.OpenRouter, OpenAiProvidersKeys.OrcaRouter, OpenAiProvidersKeys.GutsVerse]) {
+        for (const key of [OpenAiProvidersKeys.OpenRouter, OpenAiProvidersKeys.OrcaRouter, OpenAiProvidersKeys.GutsVerse, OpenAiProvidersKeys.Voight]) {
             assert.strictEqual(OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[key]], undefined);
         }
     });
