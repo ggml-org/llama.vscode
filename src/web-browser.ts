@@ -110,9 +110,13 @@ export class HtmlText {
      * Inline tags are not word breaks: <span>np</span><span>.</span><span>array</span> is "np.array".
      * Only labels without any separator (<a>one</a><a>two</a>) still need a space.
      * <wbr> only marks where a long word may wrap: Hash<wbr>Map is "HashMap".
+     *
+     * Attributes are dropped first: `<span class="hl">np</span>` would otherwise never
+     * match the tag list, and the `>` inside the attribute would end the match of the
+     * opening tag, leaving a stray `</span>` behind that swallows the next `<span`.
      */
     private static removeInlineTags = (html: string): string => {
-        const text = html.replace(/<wbr\s*\/?>/gi, '');
+        const text = HtmlText.removeAttributes(html).replace(/<wbr\s*\/?>/gi, '');
         return text.replace(/(?:<\/?(?:a|abbr|b|code|em|i|kbd|mark|samp|small|span|strong|tt|u|var)\s*\/?>)+/gi,
             (tags: string, offset: number) => {
                 const betweenWords = /^[\p{L}\p{N}]{2}$/u.test(text.charAt(offset - 1) + text.charAt(offset + tags.length));
@@ -293,20 +297,75 @@ export class HtmlText {
         return -1;
     }
 
+    /**
+     * Some highlighters wrap every line of a code block in a `<span class="line">`
+     * instead of using line breaks - and minifiers drop the newlines between those
+     * spans, so the code ends up glued together. The opening tag of a line wrapper
+     * therefore becomes a line break itself. A wrapper that already follows a
+     * newline is just dropped, and one that follows a space/tab is inline content
+     * (a highlighted word of an otherwise normal line) and is left alone.
+     *
+     * Needs the class attribute, so it runs before the attributes are dropped.
+     */
+    private static breakLinesAtWrapperSpans = (html: string): string => {
+        return html.replace(/<span\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi, (tag: string, attributes: string, offset: number) => {
+            if (!/line/i.test(attributes)) return tag;
+            const classValue = HtmlText.getAttributeValue(attributes, 'class').toLowerCase();
+            if (!classValue) return tag;
+            const isLineWrapper = classValue.split(/\s+/).some(token => token === 'line' || token.endsWith('-line'));
+            if (!isLineWrapper) return tag;
+
+            const previous = html.charAt(offset - 1);
+            if (previous === '\n') return '';
+            return /\s/.test(previous) ? tag : '\n';
+        });
+    }
+
     /** Text of a <pre> block: only the markup is removed, indentation and line breaks are kept. */
     private static preToText = (html: string): string => {
-        const text = html
+        const text = HtmlText.breakLinesAtWrapperSpans(html)
             .replace(/^\s+(?=<code\b)/i, '')
             .replace(/<br\s*\/?>(?:\s*<\/(?:div|li|p)\s*>)?/gi, '\n')
             // Some highlighters wrap every line in a block element instead of using line breaks
-            .replace(/\n?<\/(?:div|li|p)\s*>/gi, '\n')
-            .replace(/<[^>]+>/g, '');
-        return HtmlText.decodeEntities(text)
+            // (tr/td/th/table: line-per-row tables, e.g. the Pygments "highlighttable" layout)
+            .replace(/\n?<\/(?:div|li|p|tr|td|th|table)\s*>/gi, '\n');
+        return HtmlText.decodeEntities(HtmlText.removeAttributes(text).replace(/<[^>]+>/g, ''))
             .replace(/\r\n?/g, '\n')
             .replace(/\u00a0/g, ' ')
             .replace(/[\u200b\u200c\u200d]/g, '')
             .replace(/^(?:[ \t]*\n)+/, '')
             .trimEnd();
+    }
+
+    /**
+     * Splits the html into alternating prose / <pre> parts - the odd indexes are the
+     * bodies of the <pre> blocks.
+     *
+     * A lazy `/<pre...>([\s\S]*?)<\/pre>/` regex is quadratic on a page with many
+     * unclosed <pre> tags (every <pre> rescans to the end of the document), so the
+     * scan is done by hand: the close tag is searched from where the open tag ended,
+     * which never rewinds.
+     */
+    private static splitPreBlocks = (html: string): string[] => {
+        const parts: string[] = [];
+        const openPattern = /<pre\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
+        const closePattern = /<\/pre\s*>/gi;
+        let pos = 0;
+
+        let openMatch: RegExpExecArray | null;
+        while ((openMatch = openPattern.exec(html)) !== null) {
+            closePattern.lastIndex = openMatch.index + openMatch[0].length;
+            const closeMatch = closePattern.exec(html);
+            if (!closeMatch) break;              // unclosed <pre>: the rest stays prose
+
+            parts.push(html.slice(pos, openMatch.index));
+            parts.push(html.slice(openMatch.index + openMatch[0].length, closeMatch.index));
+            pos = closeMatch.index + closeMatch[0].length;
+            openPattern.lastIndex = pos;
+        }
+
+        parts.push(html.slice(pos));
+        return parts;
     }
 
     /**
@@ -329,17 +388,16 @@ export class HtmlText {
         // Remove navigation/sidebar/table-of-contents blocks - they are pure noise for the model.
         text = HtmlText.removeLinkListBlocks(text, ['ul', 'ol', 'div', 'nav']);
 
-        // Drop attributes (JSON blobs in data-* attributes are the biggest noise source)
-        text = HtmlText.removeAttributes(text);
-
         // Prefer the main content container when the page provides one
         const container = text.match(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i);
         if (container && container[2] && container[2].replace(/<[^>]*>/g, '').trim().length > 300) {
             text = container[2];
         }
 
+        // Attributes are dropped by preToText/proseToText (not here): a <pre> block needs its
+        // class attributes until the line wrappers of the code highlighter are known.
         // The odd parts are the contents of the <pre> blocks
-        return text.split(/<pre\b[^>]*>([\s\S]*?)<\/pre\s*>/i)
+        return HtmlText.splitPreBlocks(text)
             .map((part, index) => index % 2 === 1 ? HtmlText.preToText(part) : HtmlText.proseToText(part))
             .filter(part => part !== '')
             .join('\n\n');
