@@ -449,6 +449,8 @@ export enum OpenAiProvidersKeys {
   Kunavo = 'Kunavo...',
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
+  GmiCloud = 'GMI Cloud...',
+  Voight = 'Voight...',
   Flatkey = 'Flatkey...',
   DropRouter = 'DropRouter...',
   LlmHub = 'LLM Hub...',
@@ -497,6 +499,8 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Kunavo]: "https://api.kunavo.com",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
+  [OpenAiProvidersKeys.GmiCloud]: "https://api.gmi-serving.com",
+  [OpenAiProvidersKeys.Voight]: "https://gateway.voight.xyz",
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
   [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
   [OpenAiProvidersKeys.LlmHub]: "https://api.llmhub.com.cn",
@@ -537,6 +541,13 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.MoonshotAI]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.GmiCloud]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
+    requireKey: true,
+    modelType: ModelType.Tools,
+    // The same catalog also lists image, video and audio models.
+    includeModel: model => (model as { kunavo?: { endpoint?: string } } | null)?.kunavo?.endpoint === "chat",
+  },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LlmHub]]: {
     requireKey: true,
     modelType: ModelType.Chat,
@@ -547,12 +558,6 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
         Array.isArray(row.supported_endpoint_types) && row.supported_endpoint_types.includes("openai") &&
         !/^gemini-(?:.*-image|nano-banana)(?:-|$)/i.test(row.id);
     },
-  },
-  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
-    requireKey: true,
-    modelType: ModelType.Tools,
-    // The same catalog also lists image, video and audio models.
-    includeModel: model => (model as { kunavo?: { endpoint?: string } } | null)?.kunavo?.endpoint === "chat",
   },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]]: {
     requireKey: true,
