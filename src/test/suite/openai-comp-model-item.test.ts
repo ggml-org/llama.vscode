@@ -288,6 +288,25 @@ suite("OpenAI-compatible model picker", () => {
         assert.strictEqual(endpoint + "/v1/models", "https://api.kunavo.com/v1/models");
     });
 
+    test("limits LLM Hub to authenticated chat discovery", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LlmHub];
+        assert.strictEqual(endpoint, "https://api.llmhub.com.cn");
+        const discovery = getOpenAiCompDiscovery(endpoint + "/");
+        assert.ok(discovery?.requireKey && discovery.includeModel);
+        assert.strictEqual(discovery.modelType, ModelType.Chat);
+        const ids = [
+            { id: "qwen4-max", supported_endpoint_types: ["openai"] },
+            { id: "other-chat", supported_endpoint_types: ["openai-response", "openai"] },
+            { id: "responses", supported_endpoint_types: ["openai-response"] },
+            { id: "gemini-3-pro-image", supported_endpoint_types: ["openai"] },
+            { id: "gemini-nano-banana-3", supported_endpoint_types: ["openai"] },
+            { id: "bad", supported_endpoint_types: "openai" },
+            { id: "unknown" },
+            { id: "", supported_endpoint_types: ["openai"] },
+        ].filter(discovery.includeModel).map(model => model.id);
+        assert.deepStrictEqual(ids, ["qwen4-max", "other-chat"]);
+    });
+
     test("discovers only Kunavo chat models and preserves the model ID", () => {
         const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]];
         assert.ok(discovery?.includeModel);

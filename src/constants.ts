@@ -451,6 +451,7 @@ export enum OpenAiProvidersKeys {
   GutsVerse = 'Guts Verse...',
   Flatkey = 'Flatkey...',
   DropRouter = 'DropRouter...',
+  LlmHub = 'LLM Hub...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -498,6 +499,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
   [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
+  [OpenAiProvidersKeys.LlmHub]: "https://api.llmhub.com.cn",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
@@ -535,6 +537,17 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.MoonshotAI]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.LlmHub]]: {
+    requireKey: true,
+    modelType: ModelType.Chat,
+    // Gemini image routes can advertise the same endpoint as chat models.
+    includeModel: model => {
+      const row = model as { id?: unknown; supported_endpoint_types?: unknown } | null;
+      return typeof row?.id === "string" && row.id.trim().length > 0 &&
+        Array.isArray(row.supported_endpoint_types) && row.supported_endpoint_types.includes("openai") &&
+        !/^gemini-(?:.*-image|nano-banana)(?:-|$)/i.test(row.id);
+    },
+  },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
     requireKey: true,
     modelType: ModelType.Tools,
