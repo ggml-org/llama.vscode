@@ -199,6 +199,10 @@ suite('FIM suffix overlap with new code', () => {
         await query('if (outer) {\n}', 12, '\nif (inner) {\n}', ['\nif (inner) {\n}']);
     });
 
+    test('keeps a needed closing delimiter followed by an echoed line', async () => {
+        await query('if (outer) {\n}\nfinish();', 12, '\nif (inner) {\n}\nfinish();', ['\nif (inner) {\n}']);
+    });
+
     test('keeps a required closing delimiter before a whitespace-padded suffix', async () => {
         await query('outer()  ', 6, 'inner(value)', ['inner(value)']);
     });
@@ -247,7 +251,8 @@ suite('FIM suffix overlap with new code', () => {
         await query('start();\r\nfinish();\r\ncleanup();', 8,
             '\r\nprepare();\r\nfinish();', ['\nprepare();']);
     });
-  
+});
+
 suite('FIM partial accept', () => {
     /** An empty prompt is the primary FIM request for a blank or whitespace-only line. */
     function primaryPrompts(requests: { prompts: string[] }) {
