@@ -706,15 +706,30 @@ export class Tools {
             }
             
             let resultEdit = await Utils.findReplaceFile(filePath, search, replace, replaceAll, this.fileReadTimestamps)
-            if (resultEdit == UI_TEXT_KEYS.fileUpdated &&  this.app.configuration.rag_enabled && fs.existsSync(filePath)) {
-                this.app.chatContext.udpateFileIndexing(filePath, fs.readFileSync(filePath, 'utf-8'))
-            }
+            this.updateRagIndexAfterEdit(filePath, resultEdit);
             return resultEdit;
         } catch (error) {
             console.error('Error editing file ' + filePath + ":", error);
             throw error;
         }        
     }
+
+    /**
+     * The edit tools write the file with fs, so no save event reaches the RAG
+     * index (see Architect.setOnSaveDeleteFileForDb). Update it here after a
+     * successful edit, under the absolute path the index uses: the tools accept
+     * a path relative to the workspace, and fs would resolve that against the
+     * process cwd instead.
+     */
+    private updateRagIndexAfterEdit = (filePath: string, editResult: string) => {
+        if (!Utils.isEditSuccess(editResult) || !this.app.configuration.rag_enabled) return;
+        const absolutePath = Utils.getAbsolutFilePath(filePath);
+        if (absolutePath == "") return;
+        const indexPath = vscode.Uri.file(path.resolve(absolutePath)).fsPath;
+        if (!fs.existsSync(indexPath)) return;
+        this.app.chatContext.udpateFileIndexing(indexPath, fs.readFileSync(indexPath, 'utf-8'));
+    }
+
     /**
      * True when the path is inside one of the allowed roots - every workspace
      * folder or the auto memory folder (see getAllowedRoots). A relative path is
@@ -756,9 +771,7 @@ export class Tools {
                 if (!yesApply) return Utils.MSG_NO_USER_PERMISSION;
             }
             let resultMultiEdit = await Utils.multiFindReplaceFile(filePath, edits, this.fileReadTimestamps)
-            if (resultMultiEdit == UI_TEXT_KEYS.fileUpdated &&  this.app.configuration.rag_enabled && fs.existsSync(filePath)) {
-                this.app.chatContext.udpateFileIndexing(filePath, fs.readFileSync(filePath, 'utf-8'))
-            }
+            this.updateRagIndexAfterEdit(filePath, resultMultiEdit);
             return resultMultiEdit;
         } catch (error) {
             console.error('Error editing file ' + filePath + ":", error);
