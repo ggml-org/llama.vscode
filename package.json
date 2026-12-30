@@ -1300,6 +1300,16 @@
           "default": 128,
           "description": "max number of tokens to predict"
         },
+        "llama-vscode.top_k": {
+          "type": "number",
+          "default": 40,
+          "description": "top-k sampling for code completion (FIM) - only the k most probable tokens are considered. Not sent if use_openai_endpoint is enabled"
+        },
+        "llama-vscode.top_p": {
+          "type": "number",
+          "default": 0.99,
+          "description": "top-p sampling for code completion (FIM) - only the most probable tokens with cumulative probability up to p are considered"
+        },
         "llama-vscode.t_max_prompt_ms": {
           "type": "number",
           "default": 500,
