@@ -73,7 +73,7 @@ export class Git {
                 try {
                     // TODO stream output the commit message, need for llamaServer with stream output support
                     const completion = await this.app.llamaServer.getChatCompletion(prompt)
-                    const commitMessage = completion?.choices[0]?.message.content
+                    const commitMessage = completion?.choices?.[0]?.message?.content
 
                     if (commitMessage) {
                         repo.inputBox.value = commitMessage;

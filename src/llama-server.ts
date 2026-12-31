@@ -328,10 +328,13 @@ export class LlamaServer {
 
         if (isPreparation) return;
 
+        const choice = rsp.choices?.[0];
+        if (!choice) return;
+
         return {
-            content: rsp.choices[0].text,
+            content: choice.text,
             generation_settings: {
-                finish_reason: rsp.choices[0].finish_reason,
+                finish_reason: choice.finish_reason,
                 model: rsp.model,
                 created: rsp.created,
             },
