@@ -132,12 +132,6 @@ export class EnvService {
         const currentEnvStartLastUsed = this.app.configuration.env_start_last_used;
         const currentComplEnabled = this.app.configuration.enabled;
 
-        // Kill all servers
-        await this.app.llamaServer.killFimCmd();
-        await this.app.llamaServer.killChatCmd();
-        await this.app.llamaServer.killEmbeddingsCmd();
-        await this.app.llamaServer.killToolsCmd();
-
         let shouldSelect = true;
         if (confirm) {
             // Build temp env with inheritance for details
@@ -159,6 +153,12 @@ export class EnvService {
         }
 
         if (shouldSelect && env) {
+            // Kill all servers
+            await this.app.llamaServer.killFimCmd();
+            await this.app.llamaServer.killChatCmd();
+            await this.app.llamaServer.killEmbeddingsCmd();
+            await this.app.llamaServer.killToolsCmd();
+
             if (selectionMode === "restoration") {
                 // Keep the restored environment visible even if one of its model startups fails.
                 await this.app.setSelectedEnv(env, false);
