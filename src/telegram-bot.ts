@@ -327,7 +327,7 @@ export class TelegramBot {
 
         if (receivedMessage.toLowerCase().startsWith(TELEGRAM_BOT_COMMANDS.SET_LANGUAGE)){
             let language = receivedMessage.split(" ")[1];
-            const acceptedLanguages = ['bg', 'en', 'ru', 'de', 'es', 'fr', 'ch']
+            const acceptedLanguages = ['bg', 'en', 'ru', 'de', 'es', 'fr', 'cn']
             const enterLanguageMsg =  `${this.app.configuration.getUiText(UI_TEXT_KEYS.telegramEnterCorrectLanguage)??""} ${this.getAvailableLanguagesMsg()}`
             if (language){
                 language = language.trim().toLowerCase()
