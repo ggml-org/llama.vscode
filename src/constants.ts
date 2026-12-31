@@ -449,6 +449,11 @@ export enum OpenAiProvidersKeys {
   Kunavo = 'Kunavo...',
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
+  HaryAI = 'HaryAI...',
+  GmiCloud = 'GMI Cloud...',
+  Voight = 'Voight...',
+  Flatkey = 'Flatkey...',
+  DropRouter = 'DropRouter...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -494,6 +499,11 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Kunavo]: "https://api.kunavo.com",
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
+  [OpenAiProvidersKeys.HaryAI]: "https://api.haryai.com",
+  [OpenAiProvidersKeys.GmiCloud]: "https://api.gmi-serving.com",
+  [OpenAiProvidersKeys.Voight]: "https://gateway.voight.xyz",
+  [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
+  [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
@@ -531,11 +541,26 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Hopscotch]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.MoonshotAI]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Fluence]]: { requireKey: true },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.GmiCloud]]: { requireKey: true },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo]]: {
     requireKey: true,
     modelType: ModelType.Tools,
     // The same catalog also lists image, video and audio models.
     includeModel: model => (model as { kunavo?: { endpoint?: string } } | null)?.kunavo?.endpoint === "chat",
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.HaryAI]]: {
+    requireKey: true,
+    // The same catalog also lists image, video and audio models.
+    includeModel: model => (model as { model_type?: string } | null)?.model_type === "text",
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]]: {
+    requireKey: true,
+    // The same catalog also lists image, video and audio models, and a few text
+    // models that answer only another API format than chat completions.
+    includeModel: model => {
+      const row = model as { type?: string; supported_endpoint_types?: string[] | null } | null;
+      return row?.type === "text" && (row.supported_endpoint_types ?? []).includes("openai");
+    },
   },
 };
 

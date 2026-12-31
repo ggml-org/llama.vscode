@@ -5,11 +5,15 @@ import path from 'path';
 import { Env, LlmModel } from './types'
 import * as https from 'https';
 import * as http from 'http';
+import { addAbortSignal, Readable } from 'stream';
+import { text } from 'stream/consumers';
+import axios from 'axios';
 import { URL } from 'url';
 import { Application } from "./application";
 import { UI_TEXT_KEYS } from "./constants";
 import { HtmlText } from "./web-browser";
 import { analyzeCommand } from "./services/terminal-command";
+import { restoreFileFormat, stripBOM, stripMarkdownFenceLines } from "./services/chat-edit-result";
 
 
 interface BM25Stats {
@@ -414,23 +418,15 @@ export class Utils {
      */
     static stripBOMFromString = (content: string): string => {
     // charCodeAt(0) === 0xFEFF is the BOM marker
-    if (content.charCodeAt(0) === 0xFEFF) {
-        return content.slice(1);
-    }
-    return content;
+    return stripBOM(content);
     }
 
     /**
      * Writes back content edited with LF line endings using the BOM and the
      * line ending (CRLF if most lines use it) of the original file.
      */
-    static restoreFileFormat = (content: string, original: string): string => {
-        const crlfCount = original.split("\r\n").length - 1;
-        const lineCount = original.split("\n").length - 1;
-        const eol = crlfCount * 2 > lineCount ? "\r\n" : "\n";
-        const bom = original.charCodeAt(0) === 0xFEFF ? "\uFEFF" : "";
-        return bom + content.split(/\r?\n/).join(eol);
-    }
+    static restoreFileFormat = (content: string, original: string): string =>
+        restoreFileFormat(content, original);
 
     /**
      * Checks if `substring` appears exactly once in `str`.
@@ -707,6 +703,22 @@ export class Utils {
         return HtmlText.toText(html).replace(/\s+/g, ' ').trim();
     }
 
+    /**
+     * With responseType 'stream' axios leaves the body of a failed request as an
+     * unread stream. Replaces it with the parsed JSON, so the error details of
+     * the server can be used. A body that is not JSON is ignored.
+     */
+    static readStreamedErrorBody = async (error: unknown, signal?: AbortSignal): Promise<void> => {
+        if (!axios.isAxiosError(error) || !(error.response?.data instanceof Readable)) return;
+        const body = error.response.data;
+        try {
+            // axios stops listening to the signal once the request has failed
+            error.response.data = JSON.parse(await text(signal ? addAbortSignal(signal, body) : body));
+        } catch {
+            error.response.data = undefined;
+        }
+    }
+
     static trimTrailingSlash = (s: string): string => {
         if (s.length > 0 && s[s.length - 1] === "/") {
             return s.slice(0, -1);
@@ -821,19 +833,7 @@ export class Utils {
 
 
     static removeFirstAndLastLinesIfBackticks = (input: string): string => {
-        const lines = input.split('\n'); // Split the string into lines
-
-        // Remove the first line if it starts with ```
-        if (lines[0]?.trim().startsWith('```')) {
-            lines.shift(); // Remove the first line
-        }
-
-        // Remove the last line if it starts with ```
-        if (lines[lines.length - 1]?.trim().startsWith('```')) {
-            lines.pop(); // Remove the last line
-        }
-
-        return lines.join('\n'); // Join the remaining lines back into a string
+        return stripMarkdownFenceLines(input);
     }
 
     // Name of the temporary todo list file the agent keeps in the workspace

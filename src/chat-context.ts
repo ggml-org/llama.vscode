@@ -266,11 +266,11 @@ export class ChatContext {
                 if (chunk.length > this.app.configuration.rag_chunk_max_chars){
                     chunk = "";
                     let j = 0;
-                    let nextLine = this.getChunkLine(chunkLines, j);
-                    while (chunk.length + nextLine.length  + 1 < this.app.configuration.rag_chunk_max_chars && j < chunkLines.length){
+                    while (j < chunkLines.length) {
+                        const nextLine = this.getChunkLine(chunkLines, j);
+                        if (chunk.length + nextLine.length + 1 >= this.app.configuration.rag_chunk_max_chars) break;
                         chunk += "\n" + nextLine;
                         j++;
-                        nextLine = this.getChunkLine(chunkLines, j);
                     }
                     endLine = startLine + j
                     // Make sure next iteration starts after the last added line
