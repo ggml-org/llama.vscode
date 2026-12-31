@@ -32,7 +32,7 @@ export class Persistence {
         const apiKeys = this.context.globalState.keys().filter(key => key.startsWith(this.uniquePrefix + this.apiKeysMapPrefix));
         let apiKeysMap = new Map<string,string>();
         for (let key of apiKeys){
-            apiKeysMap.set(key.slice((this.uniquePrefix + this.apiKeysMapPrefix).length), this.context.workspaceState.get(key)??"")
+            apiKeysMap.set(key.slice((this.uniquePrefix + this.apiKeysMapPrefix).length), this.context.globalState.get(key)??"")
         }
         return apiKeysMap;
     }
