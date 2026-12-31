@@ -222,4 +222,96 @@ suite('Environment Auto-Start Test Suite', () => {
             'start:restoration',
         ]);
     });
+
+    test('cancelling selectStartEnv confirmation does not kill running servers', async () => {
+        const events: string[] = [];
+        const env: Env = { name: 'next-env', completion: { name: 'compl', localStartCommand: 'echo start' } };
+        const app = {
+            getComplModel: () => ({ name: 'current-compl' }),
+            getChatModel: () => ({ name: '' }),
+            getEmbeddingsModel: () => ({ name: '' }),
+            getToolsModel: () => ({ name: '' }),
+            getAgent: () => ({ name: '', systemInstruction: [] }),
+            configuration: {
+                rag_enabled: false,
+                env_start_last_used: false,
+                enabled: true,
+            },
+            dialogs: {
+                confirmAction: async () => {
+                    events.push('confirm');
+                    return false;
+                },
+            },
+            llamaServer: {
+                killFimCmd: () => { events.push('killFim'); },
+                killChatCmd: () => { events.push('killChat'); },
+                killEmbeddingsCmd: () => { events.push('killEmbeddings'); },
+                killToolsCmd: () => { events.push('killTools'); },
+                shellFimCmd: () => { events.push('shellFim'); },
+            },
+            setSelectedEnv: async () => { events.push('setSelectedEnv'); },
+            setSelectedModel: () => { events.push('setSelectedModel'); },
+            modelService: {
+                addApiKey: async () => { events.push('addApiKey'); },
+                sanitizeCommand: (cmd: string) => cmd,
+            },
+            agentService: {
+                selectAgent: async () => { events.push('selectAgent'); },
+            },
+        } as unknown as Application;
+
+        await new EnvService(app).selectStartEnv(env, true, 'fresh');
+        assert.deepStrictEqual(events, ['confirm']);
+    });
+
+    test('confirming selectStartEnv kills servers only after confirmation', async () => {
+        const events: string[] = [];
+        const env: Env = { name: 'next-env', completion: { name: 'compl', localStartCommand: 'echo start' } };
+        const app = {
+            getComplModel: () => ({ name: 'current-compl' }),
+            getChatModel: () => ({ name: '' }),
+            getEmbeddingsModel: () => ({ name: '' }),
+            getToolsModel: () => ({ name: '' }),
+            getAgent: () => ({ name: '', systemInstruction: [] }),
+            configuration: {
+                rag_enabled: false,
+                env_start_last_used: false,
+                enabled: true,
+            },
+            dialogs: {
+                confirmAction: async () => {
+                    events.push('confirm');
+                    return true;
+                },
+            },
+            llamaServer: {
+                killFimCmd: () => { events.push('killFim'); },
+                killChatCmd: () => { events.push('killChat'); },
+                killEmbeddingsCmd: () => { events.push('killEmbeddings'); },
+                killToolsCmd: () => { events.push('killTools'); },
+                shellFimCmd: () => { events.push('shellFim'); },
+            },
+            setSelectedEnv: async () => { events.push('setSelectedEnv'); },
+            setSelectedModel: () => undefined,
+            modelService: {
+                addApiKey: async () => undefined,
+                sanitizeCommand: (cmd: string) => cmd,
+            },
+            agentService: {
+                selectAgent: async () => undefined,
+            },
+        } as unknown as Application;
+
+        await new EnvService(app).selectStartEnv(env, true, 'fresh');
+        assert.deepStrictEqual(events, [
+            'confirm',
+            'killFim',
+            'killChat',
+            'killEmbeddings',
+            'killTools',
+            'shellFim',
+            'setSelectedEnv',
+        ]);
+    });
 });
