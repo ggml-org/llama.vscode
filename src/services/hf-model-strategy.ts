@@ -159,13 +159,15 @@ export class HfModelStrategy implements IAddStrategy {
                         totalFiles++;
                     }
                 }
-                hfModelsFilesQp.push({
-                    label: selModel.label + ":" + file.path,
-                    description: "size: " + (Math.round((totalSize / 1000000000) * 100) / 100) + " GB | files: " + totalFiles
-                });
+                if (totalFiles > 0) {
+                    hfModelsFilesQp.push({
+                        label: selModel.label + ":" + file.path,
+                        description: "size: " + (Math.round((totalSize / 1000000000) * 100) / 100) + " GB | files: " + totalFiles
+                    });
+                }
             }
         }
-        if (arePartsOfOneFile) {
+        if (arePartsOfOneFile && multiplePartsCount > 0) {
             hfModelsFilesQp.push({
                 label: selModel.label,
                 description: "size: " + (Math.round((multiplePartsSize / 1073741824) * 100) / 100) + " GB | files: " + multiplePartsCount
