@@ -367,6 +367,31 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers AI API without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AiApi];
+        assert.strictEqual(endpoint, "https://api.aiapi.network");
+        assert.strictEqual(endpoint + "/v1/models", "https://api.aiapi.network/v1/models");
+    });
+
+    test("discovers only AI API text and embedding models and preserves the model ID", () => {
+        const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.AiApi]];
+        assert.ok(discovery?.includeModel);
+        assert.strictEqual(discovery.requireKey, true);
+        assert.strictEqual(discovery.modelType, undefined);
+        const items = [
+            { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", type: "text", context_length: 1048576 },
+            { id: "text-embedding-3-small", type: "embeddings" },
+            { id: "image-model", type: "image" },
+            { id: "video-model", type: "video" },
+            { id: "audio-model", type: "audio" },
+            { id: "unknown" },
+        ].filter(discovery.includeModel).map(formatOpenAiCompModelItem);
+        assert.deepStrictEqual(items, [
+            { label: "DeepSeek V4.1 Flash", description: "1048576 context", detail: "deepseek-v4.1-flash" },
+            { label: "text-embedding-3-small", description: "Context and pricing not provided", detail: "text-embedding-3-small" },
+        ]);
+    });
+
     test("offers a model type restricted provider only for that model type", () => {
         const kunavo = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
         assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, ModelType.Tools), true);
