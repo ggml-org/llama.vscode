@@ -1602,12 +1602,14 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
      * The visible terminal is decorative - the real work happens in the child
      * process. Nothing is echoed into it, because a double-quoted echo would
      * still expand $(...) and backticks of model-provided text and could run it.
+     * Checks the extension runs on its own pass showTerminal: false, so they
+     * leave no empty terminal behind.
      */
     executeCommandWithTerminalFeedback = async (
         command: string,
-        options?: { cwd?: string; timeoutMs?: number; signal?: AbortSignal }
+        options?: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; showTerminal?: boolean }
     ): Promise<CommandExecutionResult> => {
-        this.showCommandTerminal();
+        if (options?.showTerminal !== false) this.showCommandTerminal();
         const invocation = buildShellInvocation(command, process.platform);
         const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
         this.app.logger.addEventLog("terminal", "exec", command);
