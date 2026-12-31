@@ -392,6 +392,29 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers QuickSilver Pro without a duplicate API version segment", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.QuickSilverPro];
+        assert.strictEqual(endpoint, "https://api.quicksilverpro.io");
+        assert.strictEqual(endpoint + "/v1/models", "https://api.quicksilverpro.io/v1/models");
+    });
+
+    test("discovers only QuickSilver Pro chat models and preserves the model ID", () => {
+        const discovery = OPENAI_COMP_DISCOVERY[OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.QuickSilverPro]];
+        assert.ok(discovery?.includeModel);
+        assert.strictEqual(discovery.requireKey, true);
+        assert.strictEqual(discovery.modelType, undefined);
+        const items = [
+            { id: "qwen4-max", supported_apis: ["chat.completions", "responses"], context_length: 1000000, pricing: { prompt: "0.0000015000", completion: "0.0000045000" } },
+            { id: "jev-1.13", supported_apis: ["systemone"], context_length: 32000 },
+            { id: "flux.2-pro", supported_apis: ["images.generations"] },
+            { id: "whisper-large-v3-turbo", supported_apis: ["audio.transcriptions"], pricing: { input_per_second: "0.000005" } },
+            { id: "no-apis" },
+        ].filter(discovery.includeModel).map(m => formatOpenAiCompModelItem(m as Parameters<typeof formatOpenAiCompModelItem>[0]));
+        assert.deepStrictEqual(items, [
+            { label: "qwen4-max", description: "1000000 context | $1.50/M input tokens | $4.50/M output tokens", detail: "qwen4-max" },
+        ]);
+    });
+
     test("offers a model type restricted provider only for that model type", () => {
         const kunavo = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Kunavo];
         assert.strictEqual(isOpenAiCompProviderAvailableForModelType(kunavo, ModelType.Tools), true);
