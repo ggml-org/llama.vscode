@@ -455,6 +455,7 @@ export enum OpenAiProvidersKeys {
   Flatkey = 'Flatkey...',
   DropRouter = 'DropRouter...',
   AiApi = 'AI API (aiapi.network)...',
+  Wafer = 'Wafer...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -506,6 +507,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
   [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
   [OpenAiProvidersKeys.AiApi]: "https://api.aiapi.network",
+  [OpenAiProvidersKeys.Wafer]: "https://pass.wafer.ai",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
