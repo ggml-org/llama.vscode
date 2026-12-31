@@ -306,8 +306,16 @@ export class ChatContext {
         this.filesProperties.delete(filePath);
     }
 
+    private isIndexingEnabled(): boolean {
+        return this.app.configuration.rag_enabled && this.app.configuration.rag_max_files > 0;
+    }
+
     async indexWorkspaceFiles() {
         try {
+            // A queued scan can outlive RAG. A zero file limit still needs to clear the index.
+            if (!this.app.configuration.rag_enabled) {
+                return;
+            }
             this.entries.clear();
             this.filesProperties.clear()
             if (this.app.configuration.rag_max_files <= 0) return;
@@ -325,13 +333,16 @@ export class ChatContext {
 
                 this.app.logger.addEventLog("RAG", "START_RAG_INDEXING", "")
                 for (const file of files) {
-                    if (token.isCancellationRequested) {
+                    if (token.isCancellationRequested || !this.isIndexingEnabled()) {
                         break;
                     }
                     if (this.isImageOrVideoFile(file.toString())) continue;
 
                     try {
                         const document = await vscode.workspace.openTextDocument(file);
+                        if (!this.isIndexingEnabled()) {
+                            break;
+                        }
                         await this.addDocument(file.fsPath, document.getText());
 
                         processed++;
@@ -448,14 +459,14 @@ export class ChatContext {
 
     public udpateFileIndexing(filePath: string, fileContent: string) {
         try {
-            if (this.app.configuration.rag_enabled && this.app.configuration.rag_max_files > 0) {
+            if (this.isIndexingEnabled()) {
                 if (!this.isImageOrVideoFile(filePath)) {
                     // Update after a delay and only if the file is not changed in the meantime to avoid too often updates
                     let updateTime = Date.now();
                     let fileProperties = this.getFileProperties(filePath);
                     if (fileProperties) fileProperties.updated = updateTime;
                     setTimeout(async () => {
-                        if (fileProperties && fileProperties.updated > updateTime) {
+                        if (!this.isIndexingEnabled() || (fileProperties && fileProperties.updated > updateTime)) {
                             return;
                         }
                         this.addDocument(filePath, fileContent);
