@@ -40,6 +40,8 @@ suite('Edit selected text indentation', () => {
         ['spaces', '    if (ok) {\n        return 1;\n    }'],
         ['tabs followed by spaces', '\t  a\n\t    b'],
         ['a blank line', '\ta\n\n\tb'],
+        ['a whitespace-only line', '\tif ok {\n\t\t\n\t}'],
+        ['a tab and spaces only line', '\tif ok {\n\t \t \n\t}'],
         ['a first line deeper than the rest', '\t\ta\n\tb'],
         ['a first line deeper than an unindented line', '\ta\nb'],
         ['lines that mix tabs and spaces', '\ta\n    b'],
@@ -59,5 +61,14 @@ suite('Edit selected text indentation', () => {
     test('ignores blank lines and a leading space around the reply', async () => {
         assert.strictEqual(await edit('\ta', () => '\n a\n\n'), '\ta');
         assert.strictEqual(await edit('\t\ta\n\tb', () => '\n\ta\nb\n\n'), '\t\ta\n\tb');
+    });
+
+    // A whitespace-only line takes no part in finding the shared indentation and
+    // gets no indent back, so its own text has to survive the round trip.
+    test('keeps the indentation of whitespace-only lines', async () => {
+        assert.strictEqual(
+            await edit('\tif ok {\n\t\t\n\t}', (selected) => selected),
+            '\tif ok {\n\t\t\n\t}'
+        );
     });
 });

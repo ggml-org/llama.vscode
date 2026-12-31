@@ -26,6 +26,13 @@ import {
     ResolvedModelTokenLimits,
 } from './language-model-token-limits';
 import { extractProviderApiError, normalizeProviderApiError, ProviderApiError } from './services/provider-api-error';
+import {
+    compactStreamedToolCalls,
+    initialStreamedToolCallState,
+    resolveStreamedToolCallSlot,
+    StreamedToolCallDelta,
+    StreamedToolCallState,
+} from './services/streamed-tool-calls';
 
 const STATUS_OK = 200;
 
@@ -1169,6 +1176,11 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
                 let fullContent = "";
                 let finishReason: string | undefined = undefined;
                 const toolCalls: any[] = [];
+                // A server that omits `index` streams its calls one after the
+                // other, so the slot of the previous index-less chunk is where
+                // the next one continues (see services/streamed-tool-calls.ts).
+                let toolCallState: StreamedToolCallState = initialStreamedToolCallState();
+                let previousToolCallDelta: StreamedToolCallDelta | undefined;
                 const message: any = { role: 'assistant', content: null as string | null };
                 let responseData: Partial<LlamaToolsResponse> = {};
 
@@ -1219,7 +1231,9 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                 const finalize = () => {
                     message.content = fullContent || null;
-                    const compactToolCalls = toolCalls.filter(Boolean);
+                    // A sparse `index` leaves holes in the list; `tool_calls`
+                    // must never carry them to the agent.
+                    const compactToolCalls = compactStreamedToolCalls(toolCalls);
                     if (compactToolCalls.length > 0) message.tool_calls = compactToolCalls;
 
                     recordTokenUsage();
@@ -1322,15 +1336,10 @@ private createGetSummaryRequestPayload(messages: ChatMessage[], model: string) {
 
                         if (Array.isArray(delta.tool_calls)) {
                             for (const tc of delta.tool_calls) {
-                                let idx: number;
-                                if (typeof tc.index === 'number' && Number.isInteger(tc.index) && tc.index >= 0) {
-                                    idx = tc.index;
-                                } else if (typeof tc.id === 'string' && tc.id) {
-                                    const existingIdx = toolCalls.findIndex(existing => existing?.id === tc.id);
-                                    idx = existingIdx >= 0 ? existingIdx : toolCalls.length;
-                                } else {
-                                    idx = toolCalls.length > 0 ? toolCalls.length - 1 : 0;
-                                }
+                                const slot = resolveStreamedToolCallSlot(tc, previousToolCallDelta, toolCalls, toolCallState);
+                                const idx = slot.index;
+                                toolCallState = slot.state;
+                                previousToolCallDelta = slot.delta;
                                 if (!toolCalls[idx]) {
                                     toolCalls[idx] = { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
                                 }

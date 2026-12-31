@@ -18,9 +18,43 @@ export type ChatEditResult =
     | { ok: true, content: string }
     | { ok: false, reason: 'no_content' | 'truncated' | 'error', finishReason?: string };
 
+/** Length of the backtick run of a line that is only a fence (```), 0 otherwise. */
+const bareFenceLength = (line: string): number => {
+    const trimmed = line.trim();
+    return /^`{3,}$/.test(trimmed) ? trimmed.length : 0;
+}
+
 /**
- * Remove a wrapper only if the first code block spans the whole answer.
- * A Markdown file may itself begin or end with a code example.
+ * True when `lines` does not leave a code fence open. A closing fence is a bare
+ * run of backticks at least as long as the run that opened the block, so the
+ * fences of an example nested inside a longer wrapper do not close the wrapper.
+ */
+const isFenceBalanced = (lines: string[]): boolean => {
+    let openLength = 0;
+    for (const line of lines) {
+        const bare = bareFenceLength(line);
+        if (openLength === 0) {
+            const opening = line.trim().match(/^(`{3,})[^`]*$/);
+            if (opening) {
+                openLength = opening[1].length;
+            }
+        } else if (bare >= openLength) {
+            openLength = 0;
+        }
+    }
+    return openLength === 0;
+}
+
+/**
+ * Removes a markdown code fence the model wrapped its answer in.
+ *
+ * A Markdown file may itself begin or end with a code example, so a fence line
+ * at the edge of the answer is not a wrapper by itself: a wrapper opens on the
+ * first line and its body never leaves a fence open. Only then are the opening
+ * line and the matching closing line dropped (the closing line may be missing,
+ * since some providers omit it). Every other answer - a document that starts or
+ * ends with an example, an answer with no fence at all, a single line that only
+ * looks like a fence - is returned unchanged.
  */
 export const stripMarkdownFenceLines = (input: string): string => {
     const lines = input.split('\n');
@@ -29,15 +63,22 @@ export const stripMarkdownFenceLines = (input: string): string => {
     if (!opening) {
         return input;
     }
-    // A shorter fence inside a longer wrapper belongs to the example.
-    for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (line.length >= opening[1].length && /^`+$/.test(line)) {
-            return i === lines.length - 1 ? lines.slice(1, i).join('\n') : input;
-        }
+
+    const closing = lines[lines.length - 1].trim();
+    const closingIsBareFence = bareFenceLength(closing) >= opening[1].length;
+    // A closing line that is not a fence at all means the provider omitted it,
+    // and the answer then ends with code that must be kept.
+    const closingIsMissing = !closingIsBareFence && !closing.startsWith('```');
+    if (!closingIsBareFence && !closingIsMissing) {
+        return input;
     }
-    // Keep accepting providers that omit the closing fence.
-    return lines.slice(1).join('\n');
+
+    // Only drop the last line when it is the closing fence.
+    const body = lines.slice(1, closingIsBareFence ? lines.length - 1 : lines.length);
+    if (!isFenceBalanced(body)) {
+        return input;
+    }
+    return body.join('\n');
 }
 
 /**
