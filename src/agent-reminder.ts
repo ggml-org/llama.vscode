@@ -43,29 +43,32 @@ export class AgentReminder {
      */
     getRemindersWithSession = (iteration: number, session: AgentSession) => {
         let remindersText = "";
-        for (const [_, reminder] of this.reminders){
+        for (const [name, reminder] of this.reminders){
             if (iteration % reminder.frequency == 0 ){
-                // Use session-specific reminder function if available
-                const currentRemText = reminder.reminderFunction(iteration);
+                const currentRemText = name === REMINDER_NAME.TODO
+                    ? this.remindSessionTodos(session)
+                    : reminder.reminderFunction(iteration);
                 if (currentRemText.trim() != "") {
                     remindersText += currentRemText + "\n\n";
                 }
             }
         }
         
-        // Add session-specific todo reminder if using in-memory mode
+        return remindersText;
+    }
+
+    private remindSessionTodos = (session: AgentSession): string => {
         if (session.options.useInMemoryTodo && session.todoContent) {
             const goal = "Task: \n" + session.originalQuery;
             const currentPlan = "Below is the todo list:\n" + session.todoContent;
-            remindersText += `${goal}\n\n${currentPlan}\n\n`;
+            return `${goal}\n\n${currentPlan}`;
         } else if (!session.options.useInMemoryTodo && session.todoFile && fs.existsSync(session.todoFile)) {
             // File-based todo (traditional behavior)
             const goal = "Task: \n" + session.originalQuery;
             const currentPlan = "Below is the todo list:\n" + fs.readFileSync(session.todoFile, "utf-8");
-            remindersText += `${goal}\n\n${currentPlan}\n\n`;
+            return `${goal}\n\n${currentPlan}`;
         }
-        
-        return remindersText;
+        return '';
     }
 
     /**
