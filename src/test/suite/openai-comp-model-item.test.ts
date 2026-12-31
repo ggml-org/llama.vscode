@@ -325,6 +325,12 @@ suite("OpenAI-compatible model picker", () => {
         ]);
     });
 
+    test("registers OakLM without a duplicate API version segment and asks for a key", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OakLM];
+        assert.strictEqual(endpoint, "https://api.oaklm.com");
+        assert.deepStrictEqual(OPENAI_COMP_DISCOVERY[endpoint], { requireKey: true });
+    });
+
     test("registers HaryAI without a duplicate API version segment", () => {
         assert.strictEqual(OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.HaryAI], "https://api.haryai.com");
     });

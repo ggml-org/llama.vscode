@@ -450,6 +450,7 @@ export enum OpenAiProvidersKeys {
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
   HaryAI = 'HaryAI...',
+  OakLM = 'OakLM...',
   GmiCloud = 'GMI Cloud...',
   Voight = 'Voight...',
   Flatkey = 'Flatkey...',
@@ -501,6 +502,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.HaryAI]: "https://api.haryai.com",
+  [OpenAiProvidersKeys.OakLM]: "https://api.oaklm.com",
   [OpenAiProvidersKeys.GmiCloud]: "https://api.gmi-serving.com",
   [OpenAiProvidersKeys.Voight]: "https://gateway.voight.xyz",
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
@@ -554,6 +556,9 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
     requireKey: true,
     // The same catalog also lists image, video and audio models.
     includeModel: model => (model as { model_type?: string } | null)?.model_type === "text",
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.OakLM]]: {
+    requireKey: true,
   },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]]: {
     requireKey: true,
