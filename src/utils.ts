@@ -208,10 +208,15 @@ export class Utils {
         }
         
         const indentToRemove = removedIndent;
+        // Blank (or whitespace-only) lines keep their text: they took no part in
+        // finding the shared indentation, and addLeadingSpaces does not put the
+        // indent back on them, so cutting it here would lose it for good.
         const updatedLines = lines.map(line => 
-            line.startsWith(indentToRemove) 
-                ? line.substring(indentToRemove.length) 
-                : line
+            line.trim().length === 0 
+                ? line
+                : line.startsWith(indentToRemove) 
+                    ? line.substring(indentToRemove.length) 
+                    : line
         );
         
         return {

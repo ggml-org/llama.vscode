@@ -305,13 +305,6 @@ export class TextEditor {
                 }
                 return;
             }
-            this.currentSuggestion = stripMarkdownFenceLines(resolved.content.trim());
-            if (!this.currentSuggestion.trim()) {
-                // A fence-only answer leaves nothing to offer; accepting an
-                // empty suggestion would just delete the selection.
-                vscode.window.showInformationMessage('No suggestions available');
-                return;
-            }
             let reply = resolved.content;
             // If the first line is indented deeper than the rest, its remaining indentation is part of the code
             if (/^[ \t]/.test(this.selectedText)) reply = reply.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
@@ -324,10 +317,6 @@ export class TextEditor {
                 return;
             }
             this.currentSuggestion = Utils.addLeadingSpaces(this.currentSuggestion, this.removedIndent)
-            // Show the suggestion in a diff view
-            await this.showDiffView(editor, this.currentSuggestion);
-            this.setSuggestionVisible(true);
-
             // Show the suggestion in a diff view
             await this.showDiffView(editor, this.currentSuggestion);
             this.setSuggestionVisible(true);
