@@ -455,6 +455,7 @@ export enum OpenAiProvidersKeys {
   Flatkey = 'Flatkey...',
   DropRouter = 'DropRouter...',
   AiApi = 'AI API (aiapi.network)...',
+  QuickSilverPro = 'QuickSilver Pro...',
   RapidMlx = 'Rapid-MLX...',
   Custom = 'Custom...'
 }
@@ -506,6 +507,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
   [OpenAiProvidersKeys.DropRouter]: "https://droprouter.com",
   [OpenAiProvidersKeys.AiApi]: "https://api.aiapi.network",
+  [OpenAiProvidersKeys.QuickSilverPro]: "https://api.quicksilverpro.io",
   ...(IS_RAPID_MLX_SUPPORTED ? { [OpenAiProvidersKeys.RapidMlx]: "http://localhost:8000" } : {}),
   [OpenAiProvidersKeys.Custom]: ""
 } as Record<OpenAiProvidersKeys, string>
@@ -568,6 +570,11 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
     requireKey: true,
     // The same catalog also lists image, video and audio models.
     includeModel: model => ["text", "embeddings"].includes((model as { type?: string } | null)?.type ?? ""),
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.QuickSilverPro]]: {
+    requireKey: true,
+    // The same catalog also lists models that do not answer chat completions, such as image and audio models.
+    includeModel: model => (model as { supported_apis?: string[] } | null)?.supported_apis?.includes("chat.completions") ?? false,
   },
 };
 
