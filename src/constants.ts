@@ -450,6 +450,7 @@ export enum OpenAiProvidersKeys {
   Fluence = 'Fluence Inference...',
   GutsVerse = 'Guts Verse...',
   HaryAI = 'HaryAI...',
+  Infron = 'Infron...',
   GmiCloud = 'GMI Cloud...',
   Voight = 'Voight...',
   Flatkey = 'Flatkey...',
@@ -501,6 +502,7 @@ export const OPENAI_COMP_PROVIDERS: Record<OpenAiProvidersKeys, string> = {
   [OpenAiProvidersKeys.Fluence]: "https://api.fluence.cloud",
   [OpenAiProvidersKeys.GutsVerse]: "https://api.gutsverse.com",
   [OpenAiProvidersKeys.HaryAI]: "https://api.haryai.com",
+  [OpenAiProvidersKeys.Infron]: "https://llm.onerouter.pro",
   [OpenAiProvidersKeys.GmiCloud]: "https://api.gmi-serving.com",
   [OpenAiProvidersKeys.Voight]: "https://gateway.voight.xyz",
   [OpenAiProvidersKeys.Flatkey]: "https://router.flatkey.ai",
@@ -554,6 +556,22 @@ export const OPENAI_COMP_DISCOVERY: Partial<Record<string, OpenAiCompDiscoveryOp
     requireKey: true,
     // The same catalog also lists image, video and audio models.
     includeModel: model => (model as { model_type?: string } | null)?.model_type === "text",
+  },
+  [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infron]]: {
+    modelType: ModelType.Chat,
+    // This public catalog includes media, embeddings and Responses-only models.
+    includeModel: model => {
+      const row = model as {
+        id?: string;
+        category_type?: string;
+        supported_endpoint_types?: string[];
+        deprecated?: boolean;
+        is_display_only?: boolean;
+      } | null;
+      return row?.category_type === "LLM" && typeof row.id === "string" && !!row.id.trim() &&
+        !row.deprecated && !row.is_display_only &&
+        Array.isArray(row.supported_endpoint_types) && row.supported_endpoint_types.includes("openai");
+    },
   },
   [OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey]]: {
     requireKey: true,
