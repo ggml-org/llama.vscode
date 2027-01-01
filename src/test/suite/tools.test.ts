@@ -5,6 +5,7 @@ import * as path from 'path';
 import { Tools } from '../../tools';
 import { Application } from '../../application';
 import { Utils } from '../../utils';
+import { WebBrowser } from '../../web-browser';
 import { suite, test, setup, suiteSetup, suiteTeardown } from 'mocha';
 
 // Mock the Application class for testing
@@ -644,5 +645,50 @@ suite('Tools catalog and per-command tool selection', () => {
 
         assert.ok(!tools.getSelectableToolNames().some(name => name.trim() === ''));
         assert.deepStrictEqual(tools.getToolSchemasForSelection(['']), []);
+    });
+});
+
+// Strict mode needs `additionalProperties: false` and every property in
+// `required`, also in nested objects. Providers that check this refuse the
+// whole request when one tool breaks the rule.
+suite("Tool schemas", () => {
+    const objectSchemas = (schema: any): any[] => {
+        if (!schema || typeof schema !== "object") return [];
+        const nested = Object.values(schema).flatMap(objectSchemas);
+        return schema.type === "object" ? [schema, ...nested] : nested;
+    };
+
+    const tools = new Tools({
+        configuration: { tools_custom: [] }, prompts: {}
+    } as unknown as Application) as any;
+
+    test("the built-in tools are valid strict schemas", () => {
+        const builtIn = tools.buildToolSchemas().map((entry: any) => entry.schema.function);
+        assert.ok(builtIn.length > 15);
+        for (const tool of builtIn) {
+            assert.strictEqual(tool.strict, true, tool.name);
+            for (const schema of objectSchemas(tool.parameters)) {
+                assert.strictEqual(schema.additionalProperties, false, tool.name);
+                assert.deepStrictEqual([...(schema.required ?? [])].sort(), Object.keys(schema.properties).sort(), tool.name);
+            }
+        }
+    });
+
+    test("max_results 0 uses the configured number of search results", async () => {
+        const browser = new WebBrowser({ configuration: { web_browser_max_results: 5 } } as unknown as Application);
+        const limits: number[] = [];
+        browser.search = async (_query, maxResults) => {
+            limits.push(maxResults);
+            return { results: [], provider: "", errors: [] } as any;
+        };
+        for (const max_results of [0, 3]) {
+            await browser.browse(JSON.stringify({ query: "q", url: "", max_results, start_char: 0 }));
+        }
+        assert.deepStrictEqual(limits, [5, 3]);
+    });
+
+    test("a VS Code tool is not marked as strict", () => {
+        const schema = tools.getVscodeToolSchema({ name: "vscode_tool", inputSchema: { properties: { query: { type: "string" } } } });
+        assert.strictEqual("strict" in schema.function, false);
     });
 });

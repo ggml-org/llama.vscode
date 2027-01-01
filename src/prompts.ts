@@ -165,7 +165,7 @@ Parameters:
 - file_path (string, Required): Absolute path to the file. Always use absolute paths to avoid ambiguity.
 - search (string, Conditional): The exact text to find and replace. Must be non-empty for edits. For file creation, set to an empty string ("").
 - replace (string, Required): The new content to insert. Can be an empty string ("") to delete the search block.
-- replace_all (boolean, Optional, default: false): If true, replaces all occurrences of search. If false, search must appear exactly once.
+- replace_all (boolean, Required, normally false): If true, replaces all occurrences of search. If false, search must appear exactly once.
 
 Mode 1: Editing an Existing File (Primary Use)
 Use this mode when modifying a file that already exists on disk.
@@ -252,7 +252,7 @@ Parameters:
   Each operation in the array has the following fields:
   - old_string (string, Required): The exact text to find and replace. Must match character-for-character, including whitespace, indentation, and newlines.
   - new_string (string, Required): The replacement text. Can be an empty string ("") to delete old_string.
-  - replace_all (boolean, Optional, default: false): If true, replaces every occurrence of old_string in the file. If false (default), old_string must appear exactly once in the file for this operation to succeed.
+  - replace_all (boolean, Required, normally false): If true, replaces every occurrence of old_string in the file. If false (default), old_string must appear exactly once in the file for this operation to succeed.
 
 Behavior:
 1. Atomic execution: The tool performs all edits as a single transaction. If any individual edit fails (e.g., old_string not found, multiple matches found without replace_all), the entire operation is aborted and no changes are written to disk.
@@ -415,8 +415,8 @@ TOOL_RENAME_SYMBOL_DESCRIPTION = `Rename a code symbol across the workspace usin
 Input:
 - "symbol": The exact current name of the symbol to rename.
 - "newName": The new name for the symbol.
-- "uri": A full URI (e.g. "file:///path/to/file.ts") of a file where the symbol appears. Provide either "uri" or "filePath".
-- "filePath": A workspace-relative file path (e.g. "src/utils/helpers.ts") of a file where the symbol appears. Provide either "uri" or "filePath".
+- "url": A full URI (e.g. "file:///path/to/file.ts") of a file where the symbol appears. Provide either "url" or "filePath" and use an empty string for the other.
+- "filePath": A workspace-relative file path (e.g. "src/utils/helpers.ts") of a file where the symbol appears. Provide either "url" or "filePath" and use an empty string for the other.
 - "lineContent": A substring of the line of code where the symbol appears. This is used to locate the exact position in the file. Must be the actual text from the file - do NOT fabricate it.
 
 IMPORTANT: The file and line do NOT need to be the definition of the symbol. Any occurrence works - a usage, an import, a call site, etc. You can pick whichever occurrence is most convenient.
@@ -441,8 +441,8 @@ Recommended workflow:
 Input:
 - "query": the search keywords. Be specific, 2-6 words work best (e.g. "llama.cpp server ctx-size option").
 - "url": absolute http(s) URL of the page to read.
-- "max_results": optional number of search results, 1-10.
-- "start_char": optional char offset in the page text, used to continue reading a long page.
+- "max_results": number of search results, 1-10. Use 0 for the default.
+- "start_char": char offset in the page text, used to continue reading a long page. Use 0 for the start.
 
 Notes:
 - Only text is extracted. Pages rendered exclusively by javascript return little or no text - when that happens, try another source.
