@@ -1030,6 +1030,7 @@ export class Tools {
                         "required": [
                             "command"
                         ],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1055,6 +1056,7 @@ export class Tools {
                         "required": [
                             "query"
                         ],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1087,8 +1089,9 @@ export class Tools {
                             }
                         },
                         "required": [
-                            "first_line", "last_line_inclusive", "file_path"
+                            "first_line", "last_line_inclusive", "should_read_entire_file", "file_path"
                         ],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1111,6 +1114,7 @@ export class Tools {
                         "required": [
                             "directory_path"
                         ],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1127,7 +1131,7 @@ export class Tools {
                         "properties": {
                             "include_pattern": {
                                 "type": "string",
-                                "description": "Glob pattern for files to include (specify file extensions only if you are absolutely sure)"
+                                "description": "Glob pattern for files to include (specify file extensions only if you are absolutely sure). Use an empty string for all files."
                             },
                             "exclude_pattern": {
                                 "type": "string",
@@ -1138,6 +1142,8 @@ export class Tools {
                                 "description": "A string for constructing a typescript RegExp pattern to search for. Escape special regex characters when needed."
                             }
                         },
+                        "required": ["include_pattern", "exclude_pattern", "regex"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1160,6 +1166,7 @@ export class Tools {
                         "required": [
                             "file_path"
                         ],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1175,6 +1182,7 @@ export class Tools {
                         "type": "object",
                         "properties": {},
                         "required": [],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1206,7 +1214,8 @@ export class Tools {
                                 "type": "boolean",
                             },
                         },
-                        "required": ["file_path", "search", "replace"],
+                        "required": ["file_path", "search", "replace", "replace_all"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1229,6 +1238,7 @@ export class Tools {
                         "required": [
                             "question"
                         ],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1266,11 +1276,13 @@ export class Tools {
                                             "type": "boolean",
                                         },
                                     },
-                                    "required": ["old_string", "new_string"],
+                                    "required": ["old_string", "new_string", "replace_all"],
+                                    "additionalProperties": false,
                                 },
                             },
                         },
                         "required": ["file_path", "edits"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1286,6 +1298,7 @@ export class Tools {
                         "type": "object",
                         "properties": {},
                         "required": [],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1305,7 +1318,8 @@ export class Tools {
                                 "description": this.app.configuration.tool_custom_eval_tool_property_description
                             },
                         },
-                        "required": [],
+                        "required": ["input"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1321,6 +1335,7 @@ export class Tools {
                         "type": "object",
                         "properties": {},
                         "required": [],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1340,7 +1355,8 @@ export class Tools {
                                 "type": "string",
                             },
                         },
-                        "required": [],
+                        "required": ["todos"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1360,7 +1376,8 @@ export class Tools {
                                 "type": "string",
                             },                            
                         },
-                        "required": [],
+                        "required": ["agent_json"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1384,7 +1401,8 @@ export class Tools {
                                 "type": "string",
                             },
                         },
-                        "required": [],
+                        "required": ["subagent_name", "task"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1400,11 +1418,12 @@ export class Tools {
                         "type": "object",
                         "properties": {
                             "filePath": {
-                                "description": "The absolute paths to the files or folders to check for errors. Omit 'filePaths' when retrieving all errors.",
+                                "description": "The absolute path of the file to check for errors. Use an empty string when retrieving all errors.",
                                 "type": "string",
                             },
                         },
-                        "required": [],
+                        "required": ["filePath"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1420,7 +1439,7 @@ export class Tools {
                         "type": "object",
                         "properties": {
                             "filePath": {
-                                "description": "A workspace-relative file path where the symbol appears (e.g. \"src/utils/helpers.ts\"). Provide either \"uri\" or \"filePath\".",
+                                "description": "A workspace-relative file path where the symbol appears (e.g. \"src/utils/helpers.ts\"). Provide either \"url\" or \"filePath\" and use an empty string for the other.",
                                 "type": "string",
                             },
                             "lineContent": {
@@ -1436,11 +1455,12 @@ export class Tools {
                                 "type": "string",
                             },
                             "url": {
-                                "description": "A full URI of a file where the symbol appears (e.g. \"file:///path/to/file.ts\"). Provide either \"uri\" or \"filePath\".",
+                                "description": "A full URI of a file where the symbol appears (e.g. \"file:///path/to/file.ts\"). Provide either \"url\" or \"filePath\" and use an empty string for the other.",
                                 "type": "string",
                             },
                         },
-                        "required": [],
+                        "required": ["filePath", "lineContent", "newName", "symbol", "url"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1456,23 +1476,24 @@ export class Tools {
                         "type": "object",
                         "properties": {
                             "query": {
-                                "description": "Search keywords to look up on the internet, e.g. \"llama.cpp server ctx-size option\". Use this OR url, not both.",
+                                "description": "Search keywords to look up on the internet, e.g. \"llama.cpp server ctx-size option\". Use this OR url, not both: the other one is an empty string.",
                                 "type": "string",
                             },
                             "url": {
-                                "description": "Absolute http(s) URL of a web page to read, e.g. \"https://nodejs.org/api/fs.html\". Use this OR query, not both.",
+                                "description": "Absolute http(s) URL of a web page to read, e.g. \"https://nodejs.org/api/fs.html\". Use this OR query, not both: the other one is an empty string.",
                                 "type": "string",
                             },
                             "max_results": {
-                                "description": "Number of search results to return, 1-10. Only used with query.",
+                                "description": "Number of search results to return, 1-10. Use 0 for the default. Only used with query.",
                                 "type": "integer",
                             },
                             "start_char": {
-                                "description": "Char offset in the page text to start reading from. Only used with url - the previous result shows the value for continuing a long page.",
+                                "description": "Char offset in the page text to start reading from, 0 for the start. Only used with url - the previous result shows the value for continuing a long page.",
                                 "type": "integer",
                             },
                         },
-                        "required": [],
+                        "required": ["query", "url", "max_results", "start_char"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }
@@ -1732,8 +1753,7 @@ export class Tools {
                     "type": "object",
                     "properties": toolProperties
                 },
-                "required": toolRequiredProps,
-                "strict": true
+                "required": toolRequiredProps
             },
         };
     }
@@ -1835,6 +1855,7 @@ export class Tools {
                             },
                         },
                         "required": ["query"],
+                        "additionalProperties": false,
                     },
                     "strict": true
                 }

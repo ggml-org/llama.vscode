@@ -465,7 +465,7 @@ export class WebBrowser {
 
         const query = typeof params.query === 'string' ? params.query.trim() : '';
         const url = typeof params.url === 'string' ? params.url.trim() : '';
-        const maxResults = this.clampNumber(params.max_results, 1, 10, this.app.configuration.web_browser_max_results);
+        const maxResults = this.clampNumber(params.max_results || undefined, 1, 10, this.app.configuration.web_browser_max_results);
         const startChar = this.clampNumber(params.start_char, 0, Number.MAX_SAFE_INTEGER, 0);
 
         if (url) {
