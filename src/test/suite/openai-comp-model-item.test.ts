@@ -342,6 +342,30 @@ suite("OpenAI-compatible model picker", () => {
         ].filter(discovery.includeModel).map(m => m.id);
         assert.deepStrictEqual(ids, ["deepseek-flash"]);
      });
+    test("limits Infron to the chat picker and uses a single API version", () => {
+        const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Infron];
+        assert.strictEqual(endpoint, "https://llm.onerouter.pro");
+        assert.strictEqual(isOpenAiCompProviderAvailableForModelType(endpoint, ModelType.Chat), true);
+        assert.strictEqual(isOpenAiCompProviderAvailableForModelType(endpoint, ModelType.Embeddings), false);
+        assert.strictEqual(isOpenAiCompProviderAvailableForModelType(endpoint, ModelType.Completion), false);
+    });
+
+    test("keeps only active Infron models with a chat endpoint", () => {
+        const discovery = getOpenAiCompDiscovery("https://llm.onerouter.pro/");
+        assert.ok(discovery?.includeModel);
+        const chat = { id: "openai/gpt-4o-mini", category_type: "LLM", supported_endpoint_types: ["openai"] };
+        const rows = [
+            chat,
+            { ...chat, id: "old", deprecated: true },
+            { ...chat, id: "preview", is_display_only: true },
+            { ...chat, id: "image", category_type: "Text to Image" },
+            { ...chat, id: "codex", supported_endpoint_types: ["openai-response"] },
+            { ...chat, id: "unknown", supported_endpoint_types: null },
+            { ...chat, id: "vendor/chat", supported_endpoint_types: ["gemini", "openai"] },
+        ];
+        assert.deepStrictEqual(rows.filter(discovery.includeModel).map(m => m.id), ["openai/gpt-4o-mini", "vendor/chat"]);
+    });
+
     test("registers Flatkey without a duplicate API version segment", () => {
         const endpoint = OPENAI_COMP_PROVIDERS[OpenAiProvidersKeys.Flatkey];
         assert.strictEqual(endpoint, "https://router.flatkey.ai");
