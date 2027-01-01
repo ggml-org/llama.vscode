@@ -26,11 +26,61 @@ suite('HtmlText', () => {
         assert.strictEqual(HtmlText.toText('<pre>a:<br>  - b<br/>  - c</pre>'), 'a:\n  - b\n  - c');
     });
 
+    test('keeps one line per row when a code block is laid out as a table', () => {
+        // Pygments "highlighttable" and similar line-per-row layouts
+        assert.strictEqual(
+            HtmlText.toText('<pre><table><tr><td>a = 1</td></tr><tr><td>  b = 2</td></tr></table></pre>'),
+            'a = 1\n\n  b = 2'
+        );
+        assert.strictEqual(
+            HtmlText.toText('<pre><table><tr><td>a = 1</td><td>b = 2</td></tr></table></pre>'),
+            'a = 1\nb = 2'
+        );
+    });
+
     test('does not indent the first line of a code block after a removed button or comment', () => {
         assert.strictEqual(
             HtmlText.toText('<pre><button>Copy</button><code>a = 1\n<!-- -->b = 2</code></pre>'),
             'a = 1\nb = 2'
         );
+    });
+
+    test('keeps the lines of a code block whose lines are wrapper spans', () => {
+        // Shiki / rehype-pretty-code markup: every line in its own <span class="line">,
+        // minified so the newlines between the spans are gone
+        assert.strictEqual(
+            HtmlText.toText('<pre class="shiki"><code><span class="line"><span>const</span><span> a = 1</span></span>'
+                + '<span class="line"><span>  return a</span></span></code></pre>'),
+            'const a = 1\n  return a'
+        );
+        assert.strictEqual(
+            HtmlText.toText('<pre><code><span class="line">a</span>\n<span class="line">  b</span></code></pre>'),
+            'a\n  b'
+        );
+        // highlight.js line-numbers plugin
+        assert.strictEqual(
+            HtmlText.toText('<pre><code><span class="hljs-ln-line">x = 1</span><span class="hljs-ln-line">    y = 2</span></code></pre>'),
+            'x = 1\n    y = 2'
+        );
+        // A line wrapper that starts after a space is a highlighted word, not a line start
+        assert.strictEqual(
+            HtmlText.toText('<pre><code>    <span class="line">if</span> x:\n        pass</code></pre>'),
+            '    if x:\n        pass'
+        );
+        // The class is checked per token: "lines" / "outline" are no line wrappers
+        assert.strictEqual(
+            HtmlText.toText('<pre><code>text <span class="outline">here</span></code></pre>'),
+            'text here'
+        );
+    });
+
+    test('does not rescan the page for every unclosed <pre> tag', () => {
+        // A lazy /<pre...>([\s\S]*?)<\/pre>/ regex needs ~30 s for this input
+        const html = 'a<pre>'.repeat(60000);
+        const started = Date.now();
+        const text = HtmlText.toText(html);
+        assert.ok(Date.now() - started < 2000, 'toText took too long on unclosed <pre> tags');
+        assert.strictEqual(text, 'a '.repeat(60000).trim());
     });
 
     test('keeps inline code in its sentence and without extra spaces', () => {
@@ -57,5 +107,24 @@ suite('HtmlText', () => {
         assert.strictEqual(HtmlText.stripTags('<b>numpy</b>.<b>reshape</b>(a, <b>shape</b>)  # docs'), 'numpy.reshape(a, shape) # docs');
         assert.strictEqual(HtmlText.stripTags('<div>one</div><div>two</div>'), 'one two');
         assert.strictEqual(HtmlText.stripTags(''), '');
+    });
+
+    test('recognizes inline tags that carry attributes', () => {
+        // Attributes must not stop the tag from matching: the `>` of the attribute would
+        // otherwise swallow the next and leak `<span class=...>` into the snippet
+        assert.strictEqual(
+            HtmlText.stripTags('Search for <span class="hl">np</span><span class="hl">.</span><span class="hl">arange</span> docs'),
+            'Search for np.arange docs'
+        );
+        assert.strictEqual(
+            HtmlText.stripTags('Hash<wbr class="x">Map and <a href="/m"><code class="c">tokio::<wbr/>sync</code></a>'),
+            'HashMap and tokio::sync'
+        );
+        assert.strictEqual(
+            HtmlText.toText('<p>Call <code class="language-python">np</code><code class="o">.</code><code class="n">arange</code>(15)</p>'),
+            'Call np.arange(15)'
+        );
+        // Adjacent labels with attributes still need a separator
+        assert.strictEqual(HtmlText.stripTags('<a class="l" href="/1">one</a><a class="l" href="/2">two</a>'), 'one two');
     });
 });

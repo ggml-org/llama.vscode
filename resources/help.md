@@ -306,7 +306,8 @@ only_one_local_model - if true - on selecting a local model, the other selected 
 
 ### How to use it 
 In the source control panel just click on the star button (near the commit button).  
-This generate a commit message, based on the current changes.   
+This generate a commit message, based on the current changes.  
+The message is generated for the repository whose repository view the button belongs to. When several git repositories are open and the command is run from the command palette, a picker asks which repository to use. The same picker is used by the `get_diff` agent tool, which asks once per call and returns an empty diff when the picker is cancelled.  
 
 ![Generate a commit message](https://github.com/user-attachments/assets/25f5d1ae-3673-4416-ba52-7615969c1bb3)## Health check
 
@@ -329,6 +330,26 @@ Settings:
 <img width="580" height="779" alt="image" src="https://github.com/user-attachments/assets/dca91333-687e-4856-b187-25df50d17b1c" />
 
 <img width="580" height="779" alt="image" src="https://github.com/user-attachments/assets/bb29e0c8-85b4-4e7a-a3d9-f2d9a1679d3d" />
+
+
+## Version 0.0.84 is released (31.12.2026)
+### What is new
+- fix: keep tabs and relative indentation in Edit Selected Text with AI (Kim Fung)
+- fix: index files with long lines completely for RAG search (Kim Fung)
+- fix: preserve Markdown examples at the edges of chat edits (MohitDesabathina)
+- fix: stop the Telegram bot polling when the bot is disabled (Alex Castillo González)
+- fix: generate the commit message for the chosen repository (Kim Fung)
+- fix: handle missing and sparse indices in streamed tool_calls (Alex Castillo González)
+- fix: keep code readable in the pages read by web_browser (Alex Castillo González)
+- feat: add top_k and top_p settings for code completion (pcbeingused33)
+- fix(agent): report a stream that closes before the answer is complete (PEDRO NETO)
+- fix: find the cached rest of a suggestion after accepting a line (Krishn Dhola)
+-fix: drop the lines of a chunk removed from the full FIM queue (Krishn Dhola)
+- fix: read the JSON error body of failed streamed requests (Alex Castillo González)
+- fix(file-editor): skip truncated AI responses and preserve trailing newline (Alex Castillo González)
+- fix: do not repeat the indentation when accepting a line or word (Alex Castillo González)
+- fix: trim duplicated completion suffixes without changing document text (Gotinha)
+- OpanAI compatible providers added - Flatkey, DropRouter, Voight, GMI Cloud, Hary AI, AI API
 
 
 ## Version 0.0.83 is released (23.12.2026)

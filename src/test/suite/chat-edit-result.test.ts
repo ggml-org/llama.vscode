@@ -111,7 +111,49 @@ suite('Chat edit result', () => {
         assert.strictEqual(crlf.ok ? crlf.content : '', 'a\r\nb\r\n');
     });
 
-    test('stripMarkdownFenceLines only drops fence lines', () => {
+    test('preserves code blocks that are part of a Markdown document', () => {
+        const block = '```ts\nconst a = 1;\n```';
+        for (const document of [
+            '# Example\n\n' + block,
+            block + '\n\nSee above.',
+            block + '\n\nAnother example:\n\n' + block,
+        ]) {
+            const result = buildChatEditContent(choice(document, 'stop'), document + '\n');
+            assert.deepStrictEqual(result, { ok: true, content: document + '\n' });
+        }
+    });
+
+    test('strips a longer outer fence around a Markdown example', () => {
+        const document = '# Example\n\n```ts\nconst a = 1;\n```';
+        assert.strictEqual(stripMarkdownFenceLines('````md\n' + document + '\n````'), document);
+    });
+
+    test('strips a wrapper whose body contains its own code blocks', () => {
+        // A README echoed inside a fence: the wrapper must go, its examples must stay.
+        const document = '# Title\n\nInstall:\n\n```bash\nnpm i\n```\n\nTest:\n\n```bash\nnpm test\n```';
+        for (const wrapper of ['```markdown', '```']) {
+            assert.strictEqual(stripMarkdownFenceLines(wrapper + '\n' + document + '\n```'), document);
+            const result = buildChatEditContent(choice(wrapper + '\n' + document + '\n```', 'stop'), document + '\n');
+            assert.deepStrictEqual(result, { ok: true, content: document + '\n' });
+        }
+        // A document that is a single example, wrapped by the model.
+        const example = '```bash\nnpm i\n```';
+        assert.strictEqual(stripMarkdownFenceLines('```\n' + example + '\n```'), example);
+        // The same fences in a source file (a template string of this repo).
+        const code = 'const prompt = `\n```json\n{}\n```\n`;';
+        assert.strictEqual(stripMarkdownFenceLines('```ts\n' + code + '\n```'), code);
+    });
+
+    test('keeps an unterminated fence when it cannot be a wrapper', () => {
+        // The block is still open at the end of the answer: master dropped the
+        // first line here, which turned the whole answer into prose.
+        assert.strictEqual(stripMarkdownFenceLines('# Example\n\n```ts\nconst a = 1;'), '# Example\n\n```ts\nconst a = 1;');
+    });
+
+    test('stripMarkdownFenceLines only drops a wrapper around the whole answer', () => {
+        assert.strictEqual(stripMarkdownFenceLines('```js\na'), 'a');
+        assert.strictEqual(stripMarkdownFenceLines('```'), '');
+        assert.strictEqual(stripMarkdownFenceLines('```inline```'), '```inline```');
         assert.strictEqual(stripMarkdownFenceLines('a\nb'), 'a\nb');
         assert.strictEqual(stripMarkdownFenceLines('```\na\n```'), 'a');
         assert.strictEqual(stripMarkdownFenceLines('```js\na\nb\n```'), 'a\nb');

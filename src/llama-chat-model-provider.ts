@@ -19,6 +19,13 @@ import {
 } from './language-model-token-limits';
 import { Utils } from './utils';
 import { extractProviderApiError, normalizeProviderApiError, ProviderApiError } from './services/provider-api-error';
+import {
+    compactStreamedToolCalls,
+    initialStreamedToolCallState,
+    resolveStreamedToolCallSlot,
+    StreamedToolCallDelta,
+    StreamedToolCallState,
+} from './services/streamed-tool-calls';
 
 const VENDOR = 'llama-vscode';
 
@@ -268,6 +275,10 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
             let reasoningChunkCount = 0;
             let reasoningCharCount = 0;
             let toolCallDeltaCount = 0;
+            // Slot state of the streamed tool calls (see services/streamed-tool-calls.ts):
+            // the index-less slot the stream is writing, and the chunk it was written from.
+            let toolCallState: StreamedToolCallState = initialStreamedToolCallState();
+            let previousToolCallDelta: StreamedToolCallDelta | undefined;
             let doneReceived = false;
             let lastFinishReason: string | undefined;
             let responseUsage: Record<string, unknown> | undefined;
@@ -372,7 +383,10 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                     if (Array.isArray(delta.tool_calls)) {
                         toolCallDeltaCount += delta.tool_calls.length;
                         for (const tc of delta.tool_calls) {
-                            const idx: number = typeof tc.index === 'number' ? tc.index : 0;
+                            const slot = resolveStreamedToolCallSlot(tc, previousToolCallDelta, toolCalls, toolCallState);
+                            const idx = slot.index;
+                            toolCallState = slot.state;
+                            previousToolCallDelta = slot.delta;
                             if (!toolCalls[idx]) {
                                 toolCalls[idx] = { id: '', name: '', arguments: '' };
                             }
@@ -429,7 +443,9 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
 
                 // A tool call of an unfinished stream can be truncated, so it is
                 // only reported once the stream proved it reached the end.
-                for (const tc of incomplete ? [] : toolCalls) {
+                // `compactStreamedToolCalls` drops the holes a sparse `index`
+                // leaves, so the guard below never meets an `undefined` slot.
+                for (const tc of incomplete ? [] : compactStreamedToolCalls(toolCalls)) {
                     if (tc.id && tc.name) {
                         try {
                             progress.report(
@@ -473,7 +489,7 @@ export class LlamaChatModelProvider implements vscode.LanguageModelChatProvider 
                             `reasoning_chunks=${reasoningChunkCount}`,
                             `reasoning_chars=${reasoningCharCount}`,
                             `tool_call_deltas=${toolCallDeltaCount}`,
-                            `final_tool_calls=${toolCalls.filter(tc => tc.id && tc.name).length}`,
+                            `final_tool_calls=${compactStreamedToolCalls(toolCalls).filter(tc => tc.id && tc.name).length}`,
                             `done_received=${doneReceived}`,
                             lastFinishReason ? `finish_reason=${lastFinishReason}` : '',
                         ].filter(Boolean).join(' | ')
