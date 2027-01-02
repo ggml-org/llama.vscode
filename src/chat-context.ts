@@ -19,6 +19,8 @@ export class ChatContext {
     private nextEntryId: number = 0;
     public entries: Map<number, ChunkEntry>;
     private filesProperties: Map<string, FileProperties>;
+    // The embeddings model that computed the vectors kept in the entries.
+    private embeddingsSource: string | undefined;
 
     constructor(application: Application) {
         this.app = application;
@@ -113,7 +115,29 @@ export class ChatContext {
         return extraCont;
     }
 
+    // Identifies what answers the embeddings requests now: the same values
+    // llamaServer.getEmbeddings sends them with, and the start command, because
+    // two local models can be served from the same address one after the other.
+    private getEmbeddingsSource = (): string => {
+        const model = this.app.getEmbeddingsModel();
+        return JSON.stringify([
+            model.endpoint || this.app.configuration.endpoint_embeddings,
+            model.aiModel || this.app.configuration.ai_model,
+            model.localStartCommand ?? "",
+        ]);
+    }
+
+    // Vectors of two models can't be compared, even when they have the same
+    // size, so the ones kept from another model are computed again.
+    private dropEmbeddingsOfAnotherModel = () => {
+        const source = this.getEmbeddingsSource();
+        if (source === this.embeddingsSource) return;
+        for (const entry of this.entries.values()) entry.embedding = [];
+        this.embeddingsSource = source;
+    }
+
     private cosineSimilarityRank = async (query: string, chunkEntries: ChunkEntry[], topN: number):Promise<ChunkEntry[]>  => {
+        this.dropEmbeddingsOfAnotherModel();
         const queryEmbedding = await this.getEmbedding(query);
         let chunksWithScore = Array.from(chunkEntries)
         .map((chunkEntry, index) => ({
